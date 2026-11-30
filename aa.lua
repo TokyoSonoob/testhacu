@@ -1,5 +1,5 @@
 --[[
-    ARCEUS FLY V3 - FLY + VEHICLE BOOST V13
+    ARCEUS FLY V3 - FLY + VEHICLE BOOST V14 
     Single LocalScript with Fly, Vehicle Boost, Noclip, OnWater, Friend Finder and My Vehicles.
 
     Install in StarterPlayer > StarterPlayerScripts.
@@ -29,7 +29,8 @@
       - Records vehicles only when the local player is verified in a driver seat.
       - Keeps up to 30 driven vehicles for the current session.
       - Stores a local snapshot for models with up to 1200 descendants.
-      - COPY creates a client-only local clone; it is not a server respawn.
+      - COPY destroys this script's previous clone for the selected vehicle,
+        then creates a fresh client-only local clone; it is not a server respawn.
 
     Front Noclip:
       - Uses body/front overlap checks plus a vehicle-sized forward sweep.
@@ -2415,18 +2416,26 @@ local function spawnLocalVehicleCopy(entry)
         return false, "NO SAVED COPY"
     end
 
+    -- Always remove the previous local copy before creating a fresh one.
+    -- This affects only copies created by this LocalScript, never the original.
+    if entry.localCopy then
+        pcall(function()
+            entry.localCopy:Destroy()
+        end)
+        entry.localCopy = nil
+    end
+
     local targetCFrame
     if currentRoot and currentRoot.Parent then
         targetCFrame = currentRoot.CFrame * CFrame.new(0, 0, -18)
     else
-        targetCFrame = entry.snapshot:GetPivot()
-    end
-
-    if entry.localCopy and entry.localCopy.Parent then
-        local moved = pcall(function()
-            entry.localCopy:PivotTo(targetCFrame)
+        local pivotOk, savedPivot = pcall(function()
+            return entry.snapshot:GetPivot()
         end)
-        return moved, moved and "LOCAL COPY MOVED" or "MOVE FAILED"
+        if not pivotOk then
+            return false, "SAVED POSITION UNAVAILABLE"
+        end
+        targetCFrame = savedPivot
     end
 
     local cloneOk, clone = pcall(function()
@@ -2454,7 +2463,7 @@ local function spawnLocalVehicleCopy(entry)
     end
 
     entry.localCopy = clone
-    return true, "LOCAL COPY CREATED"
+    return true, "FRESH LOCAL COPY CREATED"
 end
 
 local function refreshVehicleHistoryList()
@@ -2539,9 +2548,8 @@ local function refreshVehicleHistoryList()
         copyButton.BorderSizePixel = 0
         copyButton.AutoButtonColor = false
         copyButton.Font = Enum.Font.GothamBold
-        copyButton.Text = capturedEntry.localCopy
-            and capturedEntry.localCopy.Parent and "MOVE"
-            or (capturedEntry.snapshot and "COPY" or "N/A")
+        copyButton.Text = capturedEntry.snapshot and "COPY"
+            or "N/A"
         copyButton.TextColor3 = capturedEntry.snapshot
             and COLORS.cyan or COLORS.muted
         copyButton.TextSize = 8
@@ -2553,9 +2561,10 @@ local function refreshVehicleHistoryList()
             local success, message = spawnLocalVehicleCopy(capturedEntry)
             copyButton.Text = success and "READY" or "N/A"
             if success then
+                copyButton.Text = "COPY"
                 copyButton.BackgroundColor3 = COLORS.activeGreen
                 copyButton.TextColor3 = COLORS.green
-                stateLabel.Text = "LOCAL COPY / CLIENT ONLY"
+                stateLabel.Text = "FRESH LOCAL COPY / CLIENT ONLY"
                 stateLabel.TextColor3 = COLORS.cyan
             else
                 copyButton.BackgroundColor3 = COLORS.disabled
