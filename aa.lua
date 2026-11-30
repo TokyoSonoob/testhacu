@@ -1,5 +1,5 @@
 --[[
-    ARCEUS FLY V3 - FLY + VEHICLE BOOST V15
+    ARCEUS FLY V3 - FLY + VEHICLE BOOST V16
     Single LocalScript with Fly, Vehicle Boost, Noclip, OnWater, Friend Finder and My Vehicles.
 
     Install in StarterPlayer > StarterPlayerScripts.
@@ -28,7 +28,8 @@
     My Vehicles:
       - Records vehicles only when the local player is verified in a driver seat.
       - Keeps references to up to 30 original driven vehicles for this session.
-      - WARP moves the original model near the local player; it never clones it.
+      - FLOAT moves the original model smoothly toward the local player; it never clones it.
+      - Movement is cancelled if the vehicle disappears or becomes occupied.
       - A vehicle removed by the server cannot be restored by this LocalScript.
 
     Front Noclip:
@@ -707,7 +708,7 @@ vehicleHistoryHint.BackgroundTransparency = 1
 vehicleHistoryHint.Position = UDim2.fromOffset(10, 283)
 vehicleHistoryHint.Size = UDim2.fromOffset(260, 22)
 vehicleHistoryHint.Font = Enum.Font.GothamMedium
-vehicleHistoryHint.Text = "WARPS THE ORIGINAL VEHICLE IF IT STILL EXISTS"
+vehicleHistoryHint.Text = "FLOATS THE ORIGINAL VEHICLE IF IT STILL EXISTS"
 vehicleHistoryHint.TextColor3 = COLORS.muted
 vehicleHistoryHint.TextSize = 7
 vehicleHistoryHint.TextWrapped = true
@@ -2329,8 +2330,13 @@ local function isVehicleModelInWorld(model)
 end
 
 -- Release this script's reference only. Never destroy the original vehicle.
+local stopVehicleWarp
+
 local function releaseVehicleHistoryEntry(entry)
     if entry then
+        if stopVehicleWarp then
+            stopVehicleWarp(entry)
+        end
         entry.model = nil
     end
 end
@@ -2343,7 +2349,58 @@ local function clearVehicleHistoryRows()
     end
 end
 
-local function warpOriginalVehicle(entry)
+stopVehicleWarp = function(entry)
+    if not entry then
+        return
+    end
+
+    if entry.activeWarpConnection then
+        entry.activeWarpConnection:Disconnect()
+        entry.activeWarpConnection = nil
+    end
+
+    if entry.activeWarpTween then
+        pcall(function()
+            entry.activeWarpTween:Cancel()
+        end)
+        entry.activeWarpTween = nil
+    end
+
+    if entry.activeWarpValue then
+        pcall(function()
+            entry.activeWarpValue:Destroy()
+        end)
+        entry.activeWarpValue = nil
+    end
+
+    entry.isWarping = false
+end
+
+local function hasOtherVehicleOccupant(model)
+    local descendantsOk, descendants = pcall(function()
+        return model:GetDescendants()
+    end)
+    if not descendantsOk or not descendants then
+        return true
+    end
+
+    for _, descendant in ipairs(descendants) do
+        if descendant:IsA("Seat") or descendant:IsA("VehicleSeat") then
+            local occupant = nil
+            pcall(function()
+                occupant = descendant.Occupant
+            end)
+
+            if occupant and occupant ~= currentHumanoid then
+                return true
+            end
+        end
+    end
+
+    return false
+end
+
+local function warpOriginalVehicle(entry, onComplete)
     if not entry or not entry.model then
         return false, "ORIGINAL VEHICLE UNAVAILABLE"
     end
@@ -2357,6 +2414,10 @@ local function warpOriginalVehicle(entry)
         return false, "CHARACTER NOT READY"
     end
 
+    -- Cancel an earlier float for this same vehicle and restart from its
+    -- current position. This never creates or destroys the original model.
+    stopVehicleWarp(entry)
+
     -- Do not move a vehicle while the local player is already inside it.
     local localSeat = currentHumanoid and currentHumanoid.SeatPart
     if localSeat then
@@ -2369,25 +2430,8 @@ local function warpOriginalVehicle(entry)
         end
     end
 
-    -- Avoid dragging a vehicle away while another player or NPC is using it.
-    local descendantsOk, descendants = pcall(function()
-        return model:GetDescendants()
-    end)
-    if not descendantsOk or not descendants then
-        return false, "CANNOT INSPECT VEHICLE"
-    end
-
-    for _, descendant in ipairs(descendants) do
-        if descendant:IsA("Seat") or descendant:IsA("VehicleSeat") then
-            local occupant = nil
-            pcall(function()
-                occupant = descendant.Occupant
-            end)
-
-            if occupant and occupant ~= currentHumanoid then
-                return false, "VEHICLE IS OCCUPIED"
-            end
-        end
+    if hasOtherVehicleOccupant(model) then
+        return false, "VEHICLE IS OCCUPIED"
     end
 
     local pivotOk, originalPivot = pcall(function()
@@ -2397,22 +2441,156 @@ local function warpOriginalVehicle(entry)
         return false, "CANNOT READ VEHICLE POSITION"
     end
 
-    -- Place the original vehicle in front of the character while preserving
-    -- the vehicle's current rotation.
-    local targetFrame = currentRoot.CFrame * CFrame.new(0, 2, -22)
+    local targetRoot = currentRoot
+    local targetFrame = targetRoot.CFrame * CFrame.new(0, 2, -22)
+    local startPosition = originalPivot.Position
+    local targetPosition = targetFrame.Position
     local preservedRotation = originalPivot - originalPivot.Position
-    local destination = CFrame.new(targetFrame.Position) * preservedRotation
 
-    local moved, moveError = pcall(function()
-        model:PivotTo(destination)
-    end)
-
-    if not moved then
-        return false, "WARP FAILED"
+    local distance = (targetPosition - startPosition).Magnitude
+    if distance < 2 then
+        return false, "VEHICLE IS ALREADY NEARBY"
     end
 
+    -- A gentle arc makes the original vehicle appear to float toward the
+    -- player rather than instantly teleporting. This is a client-side motion.
+    local liftHeight = math.clamp(distance * 0.12, 5, 14)
+    local progress = Instance.new("NumberValue")
+    progress.Name = "ArceusVehicleFloatProgress"
+    progress.Value = 0
+
+    entry.isWarping = true
+    entry.activeWarpValue = progress
     entry.lastWarpAt = os.time()
-    return true, "WARP REQUESTED"
+
+    local nextSafetyCheck = 0
+    entry.activeWarpConnection = progress.Changed:Connect(function(alpha)
+        if not entry.isWarping then
+            return
+        end
+
+        if not isVehicleModelInWorld(model) then
+            stopVehicleWarp(entry)
+            if onComplete then
+                onComplete(false, "ORIGINAL REMOVED FROM WORLD")
+            end
+            return
+        end
+
+        if not targetRoot or not targetRoot.Parent then
+            stopVehicleWarp(entry)
+            if onComplete then
+                onComplete(false, "CHARACTER NOT READY")
+            end
+            return
+        end
+
+        -- Re-check occupancy periodically so the vehicle is not pulled away
+        -- after another player enters while the float animation is running.
+        local now = os.clock()
+        if now >= nextSafetyCheck then
+            nextSafetyCheck = now + 0.25
+
+            local seatedPart = currentHumanoid and currentHumanoid.SeatPart
+            if seatedPart then
+                local inside = false
+                pcall(function()
+                    inside = seatedPart:IsDescendantOf(model)
+                end)
+                if inside then
+                    stopVehicleWarp(entry)
+                    if onComplete then
+                        onComplete(false, "YOU ENTERED THIS VEHICLE")
+                    end
+                    return
+                end
+            end
+
+            if hasOtherVehicleOccupant(model) then
+                stopVehicleWarp(entry)
+                if onComplete then
+                    onComplete(false, "VEHICLE BECAME OCCUPIED")
+                end
+                return
+            end
+        end
+
+        local t = math.clamp(alpha, 0, 1)
+        local basePosition = startPosition:Lerp(targetPosition, t)
+        local arcOffset = math.sin(math.pi * t) * liftHeight
+        local floatingPosition = basePosition + Vector3.new(0, arcOffset, 0)
+        local nextPivot = CFrame.new(floatingPosition) * preservedRotation
+
+        local moved = pcall(function()
+            model:PivotTo(nextPivot)
+        end)
+
+        if not moved then
+            stopVehicleWarp(entry)
+            if onComplete then
+                onComplete(false, "FLOAT MOVEMENT FAILED")
+            end
+        end
+    end)
+
+    local tweenInfo = TweenInfo.new(
+        3.0,
+        Enum.EasingStyle.Sine,
+        Enum.EasingDirection.InOut
+    )
+
+    local tweenOk, tween = pcall(function()
+        return TweenService:Create(progress, tweenInfo, {Value = 1})
+    end)
+
+    if not tweenOk or not tween then
+        stopVehicleWarp(entry)
+        return false, "FLOAT ANIMATION FAILED"
+    end
+
+    entry.activeWarpTween = tween
+
+    tween.Completed:Connect(function(playbackState)
+        local completed = playbackState == Enum.PlaybackState.Completed
+        local stillActive = entry.isWarping
+
+        if entry.activeWarpConnection then
+            entry.activeWarpConnection:Disconnect()
+            entry.activeWarpConnection = nil
+        end
+        if entry.activeWarpTween == tween then
+            entry.activeWarpTween = nil
+        end
+        if entry.activeWarpValue == progress then
+            entry.activeWarpValue = nil
+        end
+
+        if completed and stillActive and isVehicleModelInWorld(model) then
+            -- Snap only the final frame to the exact destination to remove
+            -- small tween interpolation error.
+            local finalPivot = CFrame.new(targetPosition) * preservedRotation
+            pcall(function()
+                model:PivotTo(finalPivot)
+            end)
+            entry.isWarping = false
+            entry.lastWarpAt = os.time()
+            if onComplete then
+                onComplete(true, "VEHICLE ARRIVED")
+            end
+        elseif stillActive then
+            entry.isWarping = false
+            if onComplete then
+                onComplete(false, "FLOAT CANCELLED")
+            end
+        end
+
+        pcall(function()
+            progress:Destroy()
+        end)
+    end)
+
+    tween:Play()
+    return true, "VEHICLE FLOATING TOWARD YOU"
 end
 
 local function refreshVehicleHistoryList()
@@ -2487,7 +2665,7 @@ local function refreshVehicleHistoryList()
         end
 
         local warpButton = Instance.new("TextButton")
-        warpButton.Name = "WarpOriginal"
+        warpButton.Name = "FloatOriginal"
         warpButton.Position = UDim2.fromOffset(178, 7)
         warpButton.Size = UDim2.fromOffset(77, 29)
         warpButton.BackgroundColor3 = originalAvailable
@@ -2495,7 +2673,7 @@ local function refreshVehicleHistoryList()
         warpButton.BorderSizePixel = 0
         warpButton.AutoButtonColor = false
         warpButton.Font = Enum.Font.GothamBold
-        warpButton.Text = originalAvailable and "WARP" or "N/A"
+        warpButton.Text = originalAvailable and "FLOAT" or "N/A"
         warpButton.TextColor3 = originalAvailable
             and COLORS.cyan or COLORS.muted
         warpButton.TextSize = 8
@@ -2504,13 +2682,33 @@ local function refreshVehicleHistoryList()
         addCorner(warpButton, 7)
 
         warpButton.Activated:Connect(function()
-            local success, message = warpOriginalVehicle(capturedEntry)
+            local success, message = warpOriginalVehicle(capturedEntry, function(completed, result)
+                if not warpButton.Parent then
+                    return
+                end
+
+                if completed then
+                    warpButton.Text = "ARRIVED"
+                    warpButton.BackgroundColor3 = COLORS.activeGreen
+                    warpButton.TextColor3 = COLORS.green
+                    stateLabel.Text = "ORIGINAL VEHICLE / ARRIVED"
+                    stateLabel.TextColor3 = COLORS.green
+                else
+                    warpButton.Text = isVehicleModelInWorld(capturedEntry.model)
+                        and "RETRY" or "N/A"
+                    warpButton.BackgroundColor3 = COLORS.disabled
+                    warpButton.TextColor3 = COLORS.muted
+                    stateLabel.Text = result
+                    stateLabel.TextColor3 = COLORS.red
+                end
+            end)
+
             if success then
-                warpButton.Text = "SENT"
-                warpButton.BackgroundColor3 = COLORS.activeGreen
-                warpButton.TextColor3 = COLORS.green
-                stateLabel.Text = "ORIGINAL VEHICLE / WARP REQUESTED"
-                stateLabel.TextColor3 = COLORS.green
+                warpButton.Text = "FLOATING"
+                warpButton.BackgroundColor3 = COLORS.activeBlue
+                warpButton.TextColor3 = COLORS.cyan
+                stateLabel.Text = "ORIGINAL VEHICLE / FLOATING TO YOU"
+                stateLabel.TextColor3 = COLORS.cyan
             else
                 warpButton.Text = isVehicleModelInWorld(capturedEntry.model)
                     and "RETRY" or "N/A"
