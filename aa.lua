@@ -1,6 +1,6 @@
---[[ 
-    ARCEUS FLY V3 - FLY + VEHICLE BOOST V12 
-    Single LocalScript. The interface contains only Fly and Vehicle Boost.
+--[[
+    ARCEUS FLY V3 - FLY + VEHICLE BOOST V13
+    Single LocalScript with Fly, Vehicle Boost, Noclip, OnWater, Friend Finder and My Vehicles.
 
     Install in StarterPlayer > StarterPlayerScripts.
 
@@ -24,6 +24,12 @@
       - Client-simulated assembly: adds a smooth forward/reverse velocity assist.
       - Generic custom vehicle seats: attempts velocity assist when a vehicle-like
         model is detected and a valid unanchored assembly root is available.
+
+    My Vehicles:
+      - Records vehicles only when the local player is verified in a driver seat.
+      - Keeps up to 30 driven vehicles for the current session.
+      - Stores a local snapshot for models with up to 1200 descendants.
+      - COPY creates a client-only local clone; it is not a server respawn.
 
     Front Noclip:
       - Uses body/front overlap checks plus a vehicle-sized forward sweep.
@@ -93,7 +99,7 @@ frame.Active = true
 frame.BackgroundColor3 = COLORS.panel
 frame.BorderSizePixel = 0
 frame.Position = UDim2.new(0.08, 0, 0.30, 0)
-frame.Size = UDim2.fromOffset(306, 376)
+frame.Size = UDim2.fromOffset(306, 398)
 frame.ClipsDescendants = true
 frame.Parent = gui
 
@@ -483,6 +489,18 @@ local friendButton = makeButton(
 )
 friendButton.TextSize = 10
 
+local vehicleHistoryButton = makeButton(
+    "MyVehicles",
+    "MY VEHICLES",
+    UDim2.fromOffset(13, 326),
+    UDim2.fromOffset(280, 29),
+    COLORS.button
+)
+vehicleHistoryButton.TextSize = 9
+
+local vehicleHistoryEntries = {}
+local vehicleHistoryByModel = {}
+
 local hint = Instance.new("TextLabel")
 hint.Name = "Hint"
 hint.BackgroundColor3 = COLORS.panelInner
@@ -612,6 +630,90 @@ friendPanelHint.TextSize = 7
 friendPanelHint.ZIndex = 21
 friendPanelHint.Parent = friendPanel
 
+-- Vehicle history popup. It records only vehicles the local player actually drove.
+local vehicleHistoryPanel = Instance.new("Frame")
+vehicleHistoryPanel.Name = "MyVehiclesPanel"
+vehicleHistoryPanel.Position = UDim2.fromOffset(13, 50)
+vehicleHistoryPanel.Size = UDim2.fromOffset(280, 315)
+vehicleHistoryPanel.BackgroundColor3 = COLORS.panelTop
+vehicleHistoryPanel.BorderSizePixel = 0
+vehicleHistoryPanel.Visible = false
+vehicleHistoryPanel.ZIndex = 30
+vehicleHistoryPanel.Parent = frame
+addCorner(vehicleHistoryPanel, 11)
+addStroke(vehicleHistoryPanel, COLORS.purple, 0.2)
+
+local vehicleHistoryHeader = Instance.new("TextLabel")
+vehicleHistoryHeader.Name = "Header"
+vehicleHistoryHeader.BackgroundTransparency = 1
+vehicleHistoryHeader.Position = UDim2.fromOffset(10, 8)
+vehicleHistoryHeader.Size = UDim2.fromOffset(205, 25)
+vehicleHistoryHeader.Font = Enum.Font.GothamBold
+vehicleHistoryHeader.Text = "MY VEHICLES"
+vehicleHistoryHeader.TextColor3 = COLORS.text
+vehicleHistoryHeader.TextSize = 12
+vehicleHistoryHeader.TextXAlignment = Enum.TextXAlignment.Left
+vehicleHistoryHeader.ZIndex = 31
+vehicleHistoryHeader.Parent = vehicleHistoryPanel
+
+local vehicleHistoryCloseButton = Instance.new("TextButton")
+vehicleHistoryCloseButton.Name = "Close"
+vehicleHistoryCloseButton.Position = UDim2.fromOffset(244, 7)
+vehicleHistoryCloseButton.Size = UDim2.fromOffset(27, 27)
+vehicleHistoryCloseButton.BackgroundColor3 = COLORS.button
+vehicleHistoryCloseButton.BorderSizePixel = 0
+vehicleHistoryCloseButton.Font = Enum.Font.GothamBold
+vehicleHistoryCloseButton.Text = "X"
+vehicleHistoryCloseButton.TextColor3 = COLORS.text
+vehicleHistoryCloseButton.TextSize = 17
+vehicleHistoryCloseButton.ZIndex = 31
+vehicleHistoryCloseButton.Parent = vehicleHistoryPanel
+addCorner(vehicleHistoryCloseButton, 8)
+
+local vehicleHistoryCountLabel = Instance.new("TextLabel")
+vehicleHistoryCountLabel.Name = "VehicleCount"
+vehicleHistoryCountLabel.BackgroundTransparency = 1
+vehicleHistoryCountLabel.Position = UDim2.fromOffset(10, 37)
+vehicleHistoryCountLabel.Size = UDim2.fromOffset(260, 16)
+vehicleHistoryCountLabel.Font = Enum.Font.GothamMedium
+vehicleHistoryCountLabel.Text = "0 VEHICLES RECORDED"
+vehicleHistoryCountLabel.TextColor3 = COLORS.muted
+vehicleHistoryCountLabel.TextSize = 8
+vehicleHistoryCountLabel.TextXAlignment = Enum.TextXAlignment.Left
+vehicleHistoryCountLabel.ZIndex = 31
+vehicleHistoryCountLabel.Parent = vehicleHistoryPanel
+
+local vehicleHistoryList = Instance.new("ScrollingFrame")
+vehicleHistoryList.Name = "VehicleList"
+vehicleHistoryList.Position = UDim2.fromOffset(8, 59)
+vehicleHistoryList.Size = UDim2.fromOffset(264, 218)
+vehicleHistoryList.BackgroundColor3 = COLORS.panelInner
+vehicleHistoryList.BorderSizePixel = 0
+vehicleHistoryList.ScrollBarThickness = 4
+vehicleHistoryList.ScrollBarImageColor3 = COLORS.purple
+vehicleHistoryList.CanvasSize = UDim2.new()
+vehicleHistoryList.AutomaticCanvasSize = Enum.AutomaticSize.Y
+vehicleHistoryList.ZIndex = 31
+vehicleHistoryList.Parent = vehicleHistoryPanel
+addCorner(vehicleHistoryList, 8)
+
+local vehicleHistoryLayout = Instance.new("UIListLayout")
+vehicleHistoryLayout.Padding = UDim.new(0, 5)
+vehicleHistoryLayout.SortOrder = Enum.SortOrder.LayoutOrder
+vehicleHistoryLayout.Parent = vehicleHistoryList
+
+local vehicleHistoryHint = Instance.new("TextLabel")
+vehicleHistoryHint.BackgroundTransparency = 1
+vehicleHistoryHint.Position = UDim2.fromOffset(10, 283)
+vehicleHistoryHint.Size = UDim2.fromOffset(260, 22)
+vehicleHistoryHint.Font = Enum.Font.GothamMedium
+vehicleHistoryHint.Text = "LOCAL COPY IS ONLY VISIBLE ON THIS CLIENT"
+vehicleHistoryHint.TextColor3 = COLORS.muted
+vehicleHistoryHint.TextSize = 7
+vehicleHistoryHint.TextWrapped = true
+vehicleHistoryHint.ZIndex = 31
+vehicleHistoryHint.Parent = vehicleHistoryPanel
+
 -- Direction marker shown over the game view.
 local markerFrame = Instance.new("Frame")
 markerFrame.Name = "PlayerDirectionMarker"
@@ -655,7 +757,7 @@ markerInfo.Parent = markerFrame
 
 --// COLLAPSE / EXPAND --------------------------------------------------------
 local expanded = true
-local expandedSize = UDim2.fromOffset(306, 376)
+local expandedSize = UDim2.fromOffset(306, 398)
 local collapsedSize = UDim2.fromOffset(306, 43)
 local collapseTween
 
@@ -669,6 +771,7 @@ collapseButton.Activated:Connect(function()
     if expanded then
         body.Visible = true
         friendPanel.Visible = false
+        vehicleHistoryPanel.Visible = false
         collapseButton.Text = "-"
         collapseTween = TweenService:Create(
             frame,
@@ -678,6 +781,7 @@ collapseButton.Activated:Connect(function()
         collapseTween:Play()
     else
         friendPanel.Visible = false
+        vehicleHistoryPanel.Visible = false
         body.Visible = false
         collapseButton.Text = "+"
         collapseTween = TweenService:Create(
@@ -1232,6 +1336,7 @@ friendButton.Activated:Connect(function()
         closeFriendPanel()
     else
         friendPanel.Visible = true
+        vehicleHistoryPanel.Visible = false
         body.Visible = false
         friendSearchBox:ReleaseFocus()
         refreshFriendList()
@@ -2209,6 +2314,319 @@ local function modelLooksLikeVehicle(model, seatPart)
     return partCount >= 6 and seatPart and seatPart:IsA("Seat")
 end
 
+local MAX_VEHICLE_HISTORY = 30
+local MAX_SNAPSHOT_DESCENDANTS = 1200
+
+local function createVehicleSnapshot(model)
+    if not model or not model:IsA("Model") or not model.Parent then
+        return nil, "MODEL UNAVAILABLE"
+    end
+
+    local okDescendants, descendants = pcall(function()
+        return model:GetDescendants()
+    end)
+    if not okDescendants or not descendants then
+        return nil, "CANNOT READ MODEL"
+    end
+
+    if #descendants > MAX_SNAPSHOT_DESCENDANTS then
+        return nil, "MODEL TOO LARGE"
+    end
+
+    local archivableStates = {}
+
+    local function temporarilyEnableArchivable(instance)
+        local ok, previous = pcall(function()
+            return instance.Archivable
+        end)
+        if ok then
+            table.insert(archivableStates, {
+                instance = instance,
+                value = previous,
+            })
+            pcall(function()
+                instance.Archivable = true
+            end)
+        end
+    end
+
+    temporarilyEnableArchivable(model)
+    for _, descendant in ipairs(descendants) do
+        temporarilyEnableArchivable(descendant)
+    end
+
+    local cloneOk, snapshot = pcall(function()
+        return model:Clone()
+    end)
+
+    for index = #archivableStates, 1, -1 do
+        local state = archivableStates[index]
+        pcall(function()
+            if state.instance and state.instance.Parent then
+                state.instance.Archivable = state.value
+            end
+        end)
+    end
+
+    if not cloneOk or not snapshot or not snapshot:IsA("Model") then
+        if snapshot then
+            pcall(function()
+                snapshot:Destroy()
+            end)
+        end
+        return nil, "COPY FAILED"
+    end
+
+    snapshot.Name = model.Name .. "_ArceusSnapshot"
+    snapshot.Parent = nil
+    return snapshot, "READY"
+end
+
+local function destroyVehicleHistoryEntry(entry)
+    if not entry then
+        return
+    end
+
+    if entry.localCopy then
+        pcall(function()
+            entry.localCopy:Destroy()
+        end)
+        entry.localCopy = nil
+    end
+
+    if entry.snapshot then
+        pcall(function()
+            entry.snapshot:Destroy()
+        end)
+        entry.snapshot = nil
+    end
+end
+
+local function clearVehicleHistoryRows()
+    for _, child in ipairs(vehicleHistoryList:GetChildren()) do
+        if child:IsA("Frame") or child:IsA("TextLabel") then
+            child:Destroy()
+        end
+    end
+end
+
+local function spawnLocalVehicleCopy(entry)
+    if not entry or not entry.snapshot then
+        return false, "NO SAVED COPY"
+    end
+
+    local targetCFrame
+    if currentRoot and currentRoot.Parent then
+        targetCFrame = currentRoot.CFrame * CFrame.new(0, 0, -18)
+    else
+        targetCFrame = entry.snapshot:GetPivot()
+    end
+
+    if entry.localCopy and entry.localCopy.Parent then
+        local moved = pcall(function()
+            entry.localCopy:PivotTo(targetCFrame)
+        end)
+        return moved, moved and "LOCAL COPY MOVED" or "MOVE FAILED"
+    end
+
+    local cloneOk, clone = pcall(function()
+        return entry.snapshot:Clone()
+    end)
+    if not cloneOk or not clone or not clone:IsA("Model") then
+        return false, "COPY FAILED"
+    end
+
+    clone.Name = entry.name .. "_LOCAL_COPY"
+    pcall(function()
+        clone:SetAttribute("ArceusLocalVehicleCopy", true)
+    end)
+
+    local parentOk = pcall(function()
+        clone.Parent = workspace
+        clone:PivotTo(targetCFrame)
+    end)
+
+    if not parentOk then
+        pcall(function()
+            clone:Destroy()
+        end)
+        return false, "SPAWN FAILED"
+    end
+
+    entry.localCopy = clone
+    return true, "LOCAL COPY CREATED"
+end
+
+local function refreshVehicleHistoryList()
+    clearVehicleHistoryRows()
+
+    vehicleHistoryCountLabel.Text = string.format(
+        "%d VEHICLE%s RECORDED THIS SESSION",
+        #vehicleHistoryEntries,
+        #vehicleHistoryEntries == 1 and "" or "S"
+    )
+
+    if #vehicleHistoryEntries == 0 then
+        local emptyLabel = Instance.new("TextLabel")
+        emptyLabel.Name = "EmptyState"
+        emptyLabel.BackgroundTransparency = 1
+        emptyLabel.Size = UDim2.new(1, -12, 0, 50)
+        emptyLabel.Font = Enum.Font.GothamMedium
+        emptyLabel.Text = "No driven vehicles yet"
+        emptyLabel.TextColor3 = COLORS.muted
+        emptyLabel.TextSize = 10
+        emptyLabel.ZIndex = 32
+        emptyLabel.Parent = vehicleHistoryList
+        return
+    end
+
+    for index, entry in ipairs(vehicleHistoryEntries) do
+        local capturedEntry = entry
+
+        local row = Instance.new("Frame")
+        row.Name = "VehicleRow_" .. tostring(index)
+        row.Size = UDim2.new(1, -8, 0, 43)
+        row.BackgroundColor3 = COLORS.button
+        row.BorderSizePixel = 0
+        row.LayoutOrder = index
+        row.ZIndex = 32
+        row.Parent = vehicleHistoryList
+        addCorner(row, 7)
+
+        local nameLabel = Instance.new("TextLabel")
+        nameLabel.Name = "VehicleName"
+        nameLabel.BackgroundTransparency = 1
+        nameLabel.Position = UDim2.fromOffset(8, 4)
+        nameLabel.Size = UDim2.fromOffset(157, 17)
+        nameLabel.Font = Enum.Font.GothamBold
+        nameLabel.Text = capturedEntry.name
+        nameLabel.TextColor3 = COLORS.text
+        nameLabel.TextSize = 9
+        nameLabel.TextXAlignment = Enum.TextXAlignment.Left
+        nameLabel.TextTruncate = Enum.TextTruncate.AtEnd
+        nameLabel.ZIndex = 33
+        nameLabel.Parent = row
+
+        local stateLabel = Instance.new("TextLabel")
+        stateLabel.Name = "VehicleState"
+        stateLabel.BackgroundTransparency = 1
+        stateLabel.Position = UDim2.fromOffset(8, 22)
+        stateLabel.Size = UDim2.fromOffset(157, 13)
+        stateLabel.Font = Enum.Font.GothamMedium
+        stateLabel.TextSize = 7
+        stateLabel.TextXAlignment = Enum.TextXAlignment.Left
+        stateLabel.TextTruncate = Enum.TextTruncate.AtEnd
+        stateLabel.ZIndex = 33
+        stateLabel.Parent = row
+
+        local originalAlive = capturedEntry.model
+            and capturedEntry.model.Parent ~= nil
+        if capturedEntry.snapshot then
+            stateLabel.Text = originalAlive and "DRIVEN / ORIGINAL LIVE"
+                or "DRIVEN / SAVED COPY READY"
+            stateLabel.TextColor3 = COLORS.green
+        else
+            stateLabel.Text = "DRIVEN / " .. (capturedEntry.snapshotStatus or "NO COPY")
+            stateLabel.TextColor3 = COLORS.muted
+        end
+
+        local copyButton = Instance.new("TextButton")
+        copyButton.Name = "LocalCopy"
+        copyButton.Position = UDim2.fromOffset(178, 7)
+        copyButton.Size = UDim2.fromOffset(77, 29)
+        copyButton.BackgroundColor3 = capturedEntry.snapshot
+            and COLORS.activeBlue or COLORS.disabled
+        copyButton.BorderSizePixel = 0
+        copyButton.AutoButtonColor = false
+        copyButton.Font = Enum.Font.GothamBold
+        copyButton.Text = capturedEntry.localCopy
+            and capturedEntry.localCopy.Parent and "MOVE"
+            or (capturedEntry.snapshot and "COPY" or "N/A")
+        copyButton.TextColor3 = capturedEntry.snapshot
+            and COLORS.cyan or COLORS.muted
+        copyButton.TextSize = 8
+        copyButton.ZIndex = 33
+        copyButton.Parent = row
+        addCorner(copyButton, 7)
+
+        copyButton.Activated:Connect(function()
+            local success, message = spawnLocalVehicleCopy(capturedEntry)
+            copyButton.Text = success and "READY" or "N/A"
+            if success then
+                copyButton.BackgroundColor3 = COLORS.activeGreen
+                copyButton.TextColor3 = COLORS.green
+                stateLabel.Text = "LOCAL COPY / CLIENT ONLY"
+                stateLabel.TextColor3 = COLORS.cyan
+            else
+                copyButton.BackgroundColor3 = COLORS.disabled
+                copyButton.TextColor3 = COLORS.muted
+                stateLabel.Text = message
+            end
+        end)
+    end
+end
+
+local function recordDrivenVehicle(model, seatPart, controlSeat)
+    if not model or not model:IsA("Model") or not model.Parent then
+        return
+    end
+
+    local existing = vehicleHistoryByModel[model]
+    if existing then
+        existing.lastDrivenAt = os.time()
+        existing.seatName = seatPart and seatPart.Name or existing.seatName
+        if not existing.snapshot then
+            local snapshot, status = createVehicleSnapshot(model)
+            existing.snapshot = snapshot
+            existing.snapshotStatus = status
+        end
+        if vehicleHistoryPanel.Visible then
+            refreshVehicleHistoryList()
+        end
+        return
+    end
+
+    local snapshot, snapshotStatus = createVehicleSnapshot(model)
+    local entry = {
+        model = model,
+        name = getModelName(seatPart, model),
+        seatName = seatPart and seatPart.Name or "Seat",
+        controlSeatName = controlSeat and controlSeat.Name or "Custom",
+        snapshot = snapshot,
+        snapshotStatus = snapshotStatus,
+        localCopy = nil,
+        firstDrivenAt = os.time(),
+        lastDrivenAt = os.time(),
+    }
+
+    table.insert(vehicleHistoryEntries, 1, entry)
+    vehicleHistoryByModel[model] = entry
+
+    while #vehicleHistoryEntries > MAX_VEHICLE_HISTORY do
+        local removed = table.remove(vehicleHistoryEntries)
+        if removed and removed.model then
+            vehicleHistoryByModel[removed.model] = nil
+        end
+        destroyVehicleHistoryEntry(removed)
+    end
+
+    if vehicleHistoryPanel.Visible then
+        refreshVehicleHistoryList()
+    end
+end
+
+local function openVehicleHistoryPanel()
+    friendPanel.Visible = false
+    vehicleHistoryPanel.Visible = true
+    body.Visible = false
+    refreshVehicleHistoryList()
+end
+
+local function closeVehicleHistoryPanel()
+    vehicleHistoryPanel.Visible = false
+    body.Visible = true
+end
+
 local function readNumericVehicleSpeed(model, seatPart, controlSeat)
     if controlSeat then
         local ok, value = pcall(function()
@@ -2321,9 +2739,42 @@ local function setDetectedSeat(seatPart)
         end)
     end
     vehicleState.driverHumanoid = driverHumanoid
+
+    local localSeatOccupant = nil
+    pcall(function()
+        localSeatOccupant = seatPart.Occupant
+    end)
+
+    local seatNameLower = string.lower(seatPart.Name)
+    local namedCustomDriverSeat =
+        string.find(seatNameLower, "driver", 1, true) ~= nil
+        or string.find(seatNameLower, "pilot", 1, true) ~= nil
+        or string.find(seatNameLower, "operator", 1, true) ~= nil
+        or string.find(seatNameLower, "steer", 1, true) ~= nil
+        or string.find(seatNameLower, "control", 1, true) ~= nil
+
+    local seatLooksPassenger =
+        string.find(seatNameLower, "passenger", 1, true) ~= nil
+        or string.find(seatNameLower, "backseat", 1, true) ~= nil
+        or string.find(seatNameLower, "rear", 1, true) ~= nil
+
+    local isLocalVehicleSeat =
+        seatPart:IsA("VehicleSeat")
+        and currentHumanoid ~= nil
+        and currentHumanoid.SeatPart == seatPart
+        and not seatLooksPassenger
+
+    local isLocalCustomDriverSeat =
+        seatPart:IsA("Seat")
+        and currentHumanoid ~= nil
+        and currentHumanoid.SeatPart == seatPart
+        and localSeatOccupant == currentHumanoid
+        and namedCustomDriverSeat
+
     vehicleState.isDriver =
-        controlSeat == seatPart
-        or (driverHumanoid ~= nil and driverHumanoid == currentHumanoid)
+        (driverHumanoid ~= nil and driverHumanoid == currentHumanoid)
+        or isLocalVehicleSeat
+        or isLocalCustomDriverSeat
 
     -- Prefer the actual control-seat assembly if present; otherwise use
     -- the assembly containing the seat occupied by the local player.
@@ -2342,6 +2793,10 @@ local function setDetectedSeat(seatPart)
     end
 
     vehicleState.root = root
+
+    if vehicleState.isDriver then
+        recordDrivenVehicle(model, seatPart, controlSeat)
+    end
 
     local baseSpeed, speedSource = readNumericVehicleSpeed(model, seatPart, controlSeat)
     local isEstimated = false
@@ -2741,6 +3196,16 @@ local sliderEndConnection = UserInputService.InputEnded:Connect(function(input)
     end
 end)
 
+vehicleHistoryButton.Activated:Connect(function()
+    if vehicleHistoryPanel.Visible then
+        closeVehicleHistoryPanel()
+    else
+        openVehicleHistoryPanel()
+    end
+end)
+
+vehicleHistoryCloseButton.Activated:Connect(closeVehicleHistoryPanel)
+
 vehicleButton.Activated:Connect(function()
     vehicleBoostEnabled = not vehicleBoostEnabled
     updateVehicleButton()
@@ -2794,6 +3259,9 @@ local function refreshDetectedSeat(seatPart)
 
     updateOnWaterButton()
     updateVehicleStatus()
+    if vehicleHistoryPanel.Visible then
+        refreshVehicleHistoryList()
+    end
 end
 
 --// SLIDER INITIAL STATE -----------------------------------------------------
@@ -3048,6 +3516,13 @@ local function cleanup(fromGui)
     restoreAllOnWater()
     clearPlayerMarker()
     friendPanel.Visible = false
+    vehicleHistoryPanel.Visible = false
+
+    for _, entry in ipairs(vehicleHistoryEntries) do
+        destroyVehicleHistoryEntry(entry)
+    end
+    table.clear(vehicleHistoryEntries)
+    table.clear(vehicleHistoryByModel)
 
     if arrowRenderConnection then
         arrowRenderConnection:Disconnect()
