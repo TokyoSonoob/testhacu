@@ -1,5 +1,5 @@
 --[[
-    ARCEUS FLY V3 - FLY + VEHICLE BOOST V7
+    ARCEUS FLY V3 - FLY + VEHICLE BOOST V8
     Single LocalScript. The interface contains only Fly and Vehicle Boost.
 
     Install in StarterPlayer > StarterPlayerScripts.
@@ -22,10 +22,11 @@
         model is detected and a valid unanchored assembly root is available.
 
     Front Noclip:
-      - Temporarily disables only collidable BaseParts directly ahead.
-      - Uses horizontal forward probes; it does not disable floor collisions.
-      - Protects a part directly beneath the player/vehicle as ground support.
-      - Restores obstacles as soon as they leave the forward path.
+      - Uses body/front overlap checks plus a vehicle-sized forward sweep.
+      - Detects walls already touching the vehicle, not only distant ray hits.
+      - Handles multiple obstacle parts in one update.
+      - Keeps a wall disabled until the full vehicle body has cleared it.
+      - Preserves the ground support part and does not cast downward.
       - Restores changed VehicleSeat properties on disable, dismount or respawn.
 
     LocalScript limitation:
@@ -1271,8 +1272,7 @@ local vehicleSettingsAccumulator = 0
 --// FRONT-ONLY LOCAL NOCLIP -----------------------------------------------
 local noclipEnabled = false
 local noclipAccumulator = 0
--- Stores only world obstacles temporarily disabled by the forward probes.
--- Character and vehicle parts are never globally made non-collidable.
+-- Save only obstacles that this local Noclip pass temporarily changes.
 local noclipSaved = setmetatable({}, {__mode = "k"})
 
 local function restoreAllNoclip()
@@ -1295,7 +1295,8 @@ local function horizontalUnit(vector)
 end
 
 local function getNoclipProbeTarget()
-    -- Vehicle mode: probe in the direction the vehicle is actually moving.
+    -- Vehicle mode: follow actual travel direction. If the vehicle is
+    -- stopped against an obstacle, use the active driver's throttle.
     if vehicleState.isVehicle and vehicleState.seatPart
         and vehicleState.root and vehicleState.root.Parent then
 
@@ -1303,8 +1304,6 @@ local function getNoclipProbeTarget()
         local model = vehicleState.model
         local direction = horizontalUnit(root.AssemblyLinearVelocity)
 
-        -- If the vehicle is stationary against a wall, use the driver's
-        -- throttle direction so the front wall can still be probed.
         if not direction then
             local throttle = 0
             local controlSeat = vehicleState.controlSeat
@@ -1320,8 +1319,6 @@ local function getNoclipProbeTarget()
                 end
             end
 
-            -- Keyboard fallback is allowed only when the local player is
-            -- actually in the control seat, or this vehicle has no VehicleSeat.
             if math.abs(throttle) < 0.01
                 and (not controlSeat or controlSeat == vehicleState.seatPart) then
                 if UserInputService:IsKeyDown(Enum.KeyCode.W)
@@ -1359,7 +1356,7 @@ local function getNoclipProbeTarget()
         return root, model, direction, boxCFrame, boxSize, true
     end
 
-    -- Character mode: only probe where the Humanoid is trying to move.
+    -- Character mode: only probe in the direction the Humanoid is moving.
     local root = currentRoot
     local character = currentCharacter
     local humanoid = currentHumanoid
@@ -1387,8 +1384,7 @@ local function isGroundSupportPart(part, root)
         return false
     end
 
-    -- If the probed part is also directly underneath the player/vehicle,
-    -- preserve it as ground even when its side face is hit by a forward ray.
+    -- Never disable the part directly underneath the player/vehicle.
     local localPosition
     local ok = pcall(function()
         localPosition = part.CFrame:PointToObjectSpace(root.Position)
@@ -1403,6 +1399,19 @@ local function isGroundSupportPart(part, root)
         and math.abs(localPosition.Z) <= halfSize.Z
 end
 
+local function isOtherCharacterPart(part, ownContainer)
+    if not part or not part.Parent then
+        return false
+    end
+
+    local model = part:FindFirstAncestorOfClass("Model")
+    if not model or model == ownContainer or model == currentCharacter then
+        return false
+    end
+
+    return model:FindFirstChildOfClass("Humanoid") ~= nil
+end
+
 local function updateNoclip()
     if not noclipEnabled then
         return
@@ -1411,31 +1420,25 @@ local function updateNoclip()
     local root, container, direction, boxCFrame, boxSize, isVehicle =
         getNoclipProbeTarget()
 
-    -- No movement means no wall is temporarily disabled. This also restores
-    -- every previous wall when the player releases movement.
     if not root or not direction or not boxCFrame or not boxSize then
         restoreAllNoclip()
         return
     end
 
     local exclude = {}
-    if currentCharacter then
-        table.insert(exclude, currentCharacter)
-    end
-    if container and container ~= currentCharacter then
-        table.insert(exclude, container)
-    end
-    if vehicleState.seatPart then
-        table.insert(exclude, vehicleState.seatPart)
-    end
-    if vehicleState.root then
-        table.insert(exclude, vehicleState.root)
+
+    local function addExcluded(instance)
+        if instance then
+            table.insert(exclude, instance)
+        end
     end
 
-    local raycastParams = RaycastParams.new()
-    raycastParams.FilterType = Enum.RaycastFilterType.Exclude
-    raycastParams.FilterDescendantsInstances = exclude
-    raycastParams.IgnoreWater = true
+    addExcluded(currentCharacter)
+    if container and container ~= currentCharacter then
+        addExcluded(container)
+    end
+    addExcluded(vehicleState.seatPart)
+    addExcluded(vehicleState.root)
 
     local right = Vector3.new(-direction.Z, 0, direction.X)
     local frontExtent =
@@ -1446,52 +1449,177 @@ local function updateNoclip()
         math.abs(right:Dot(boxCFrame.RightVector)) * boxSize.X * 0.5
         + math.abs(right:Dot(boxCFrame.LookVector)) * boxSize.Z * 0.5
 
-    local sideOffset = math.clamp(sideExtent * 0.55, 0.3, 3.0)
-    local verticalOffset = math.clamp(boxSize.Y * 0.18, 0.25, 0.8)
-    local sideSamples = {-sideOffset, 0, sideOffset}
-    local heightSamples = {-verticalOffset, 0, verticalOffset}
-    local probeLength = isVehicle and 4.0 or 3.0
+    -- A broad upright probe covers the vehicle body while keeping its
+    -- bottom slightly above the bounding-box floor line.
+    local probeWidth = math.max(1.5, sideExtent * 2 + 0.5)
+    local probeHeight = math.clamp(boxSize.Y * 0.92, 1.0, 12)
+    local verticalLift = math.clamp(boxSize.Y * 0.04, 0.05, 0.6)
+    local probeCenter = boxCFrame.Position + Vector3.new(0, verticalLift, 0)
+    local probeCFrame = CFrame.lookAt(
+        probeCenter,
+        probeCenter + direction,
+        Vector3.yAxis
+    )
 
-    -- Begin just inside the front edge, then cast straight forward.
-    -- There are no downward rays, so the ground/floor remains collidable.
-    local frontStart = boxCFrame.Position
-        + direction * math.max(0, frontExtent - 0.35)
+    local bodyProbeSize = Vector3.new(
+        probeWidth,
+        probeHeight,
+        math.max(1.5, frontExtent * 2 + 0.6)
+    )
+
+    local frontDepth = math.clamp(frontExtent * 0.65, 1.5, 5)
+    local frontProbeCenter = boxCFrame.Position
+        + direction * frontExtent
+        + Vector3.new(0, verticalLift, 0)
+
+    local frontProbeCFrame = CFrame.lookAt(
+        frontProbeCenter,
+        frontProbeCenter + direction,
+        Vector3.yAxis
+    )
+
+    local frontProbeSize = Vector3.new(
+        probeWidth,
+        probeHeight,
+        frontDepth * 2
+    )
 
     local seenParts = {}
 
-    for _, side in ipairs(sideSamples) do
-        for _, height in ipairs(heightSamples) do
-            local origin = frontStart
-                + right * side
-                + Vector3.new(0, height, 0)
+    local function markObstacle(part)
+        if not part or not part:IsA("BasePart") then
+            return false
+        end
 
-            local result = workspace:Raycast(
-                origin,
-                direction * probeLength,
-                raycastParams
-            )
+        if isGroundSupportPart(part, root)
+            or isOtherCharacterPart(part, container) then
+            return false
+        end
 
-            if result then
-                local hitPart = result.Instance
-                if hitPart and hitPart:IsA("BasePart")
-                    and not isGroundSupportPart(hitPart, root) then
-                    if noclipSaved[hitPart] ~= nil then
-                        -- Keep a previously disabled wall disabled while it
-                        -- remains directly in front of the moving assembly.
-                        seenParts[hitPart] = true
-                    elseif hitPart.CanCollide then
-                        noclipSaved[hitPart] = hitPart.CanCollide
-                        seenParts[hitPart] = true
-                        pcall(function()
-                            hitPart.CanCollide = false
-                        end)
-                    end
+        local savedValue = noclipSaved[part]
+        if savedValue ~= nil then
+            seenParts[part] = true
+            return true
+        end
+
+        if not part.CanCollide then
+            return false
+        end
+
+        noclipSaved[part] = part.CanCollide
+        local ok = pcall(function()
+            part.CanCollide = false
+        end)
+
+        if ok then
+            seenParts[part] = true
+            return true
+        end
+
+        noclipSaved[part] = nil
+        return false
+    end
+
+    -- First use overlap queries. Unlike Raycast/Blockcast, these also find
+    -- walls the vehicle is already touching or slightly intersecting.
+    local overlapParams = OverlapParams.new()
+    overlapParams.FilterType = Enum.RaycastFilterType.Exclude
+    overlapParams.FilterDescendantsInstances = exclude
+    overlapParams.MaxParts = 256
+    pcall(function()
+        overlapParams.RespectCanCollide = false
+    end)
+
+    local function processOverlapBox(cframe, size)
+        local ok, parts = pcall(function()
+            return workspace:GetPartBoundsInBox(cframe, size, overlapParams)
+        end)
+
+        if not ok or not parts then
+            return
+        end
+
+        for _, part in ipairs(parts) do
+            if part:IsA("BasePart") then
+                local wasSaved = noclipSaved[part] ~= nil
+                local changed = markObstacle(part)
+
+                if changed or wasSaved or isGroundSupportPart(part, root)
+                    or isOtherCharacterPart(part, container) then
+                    addExcluded(part)
                 end
             end
         end
     end
 
-    -- Restore walls that are no longer in the forward path.
+    -- Keep a wall disabled for as long as any part of the vehicle body
+    -- overlaps it, then also scan the immediate front bumper area.
+    processOverlapBox(probeCFrame, bodyProbeSize)
+    processOverlapBox(frontProbeCFrame, frontProbeSize)
+
+    -- Sweep the vehicle-sized volume ahead. Repeatedly exclude each hit so
+    -- several wall parts in a row are handled in one update, not just the
+    -- first thin part returned by a single cast.
+    local castParams = RaycastParams.new()
+    castParams.FilterType = Enum.RaycastFilterType.Exclude
+    castParams.FilterDescendantsInstances = exclude
+    castParams.IgnoreWater = true
+    pcall(function()
+        castParams.RespectCanCollide = false
+    end)
+
+    local velocity = root.AssemblyLinearVelocity
+    local horizontalSpeed = Vector3.new(velocity.X, 0, velocity.Z).Magnitude
+    local probeLength
+
+    if isVehicle then
+        probeLength = math.clamp(horizontalSpeed * 0.45 + 14, 20, 100)
+    else
+        probeLength = math.clamp(horizontalSpeed * 0.25 + 7, 10, 24)
+    end
+
+    local sweepSize = Vector3.new(
+        probeWidth,
+        probeHeight,
+        math.max(1.5, frontExtent * 2 + 0.6)
+    )
+
+    for _ = 1, 48 do
+        local ok, result = pcall(function()
+            return workspace:Blockcast(
+                probeCFrame,
+                sweepSize,
+                direction * probeLength,
+                castParams
+            )
+        end)
+
+        if not ok or not result or not result.Instance then
+            break
+        end
+
+        local hitPart = result.Instance
+        if not hitPart:IsA("BasePart") then
+            -- Terrain and non-BasePart geometry cannot be made locally
+            -- non-collidable by this per-part method.
+            break
+        end
+
+        local wasSaved = noclipSaved[hitPart] ~= nil
+        markObstacle(hitPart)
+
+        -- Exclude this hit for the remainder of the sweep so the next
+        -- obstacle behind it can be found.
+        addExcluded(hitPart)
+        castParams.FilterDescendantsInstances = exclude
+
+        if wasSaved or seenParts[hitPart] then
+            seenParts[hitPart] = true
+        end
+    end
+
+    -- Restore only after the obstacle is no longer touching the body,
+    -- in the bumper zone, or anywhere in the forward sweep corridor.
     for part, originalCanCollide in pairs(noclipSaved) do
         if not seenParts[part] then
             if part and part.Parent then
@@ -2214,7 +2342,8 @@ local vehicleMonitorConnection = RunService.Heartbeat:Connect(function(deltaTime
 
     if noclipEnabled then
         noclipAccumulator += deltaTime
-        if noclipAccumulator >= 0.1 then
+        local noclipInterval = vehicleState.isVehicle and 0.035 or 0.05
+        if noclipAccumulator >= noclipInterval then
             noclipAccumulator = 0
             updateNoclip()
         end
