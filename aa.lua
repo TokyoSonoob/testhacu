@@ -1,13 +1,14 @@
 --[[
-    ARCEUS FLY V3 - FLY + VEHICLE BOOST V11
+    ARCEUS FLY V3 - FLY + VEHICLE BOOST V12
     Single LocalScript. The interface contains only Fly and Vehicle Boost.
 
     Install in StarterPlayer > StarterPlayerScripts.
 
     Fly:
       W/A/S/D = horizontal movement relative to camera
-      Space = ascend
-      LeftControl = descend
+      Space / UP button = ascend
+      LeftControl / DOWN button = descend
+      When OnWater is enabled, the same controls adjust the vehicle's locked Y height.
       +/- buttons = flight speed level
 
     Vehicle Boost:
@@ -489,7 +490,7 @@ hint.BorderSizePixel = 0
 hint.Position = UDim2.fromOffset(13, 340)
 hint.Size = UDim2.fromOffset(280, 14)
 hint.Font = Enum.Font.GothamMedium
-hint.Text = "WASD MOVE  |  UP / DOWN  |  +/- SPEED"
+hint.Text = "UP / DOWN: FLY OR ON WATER HEIGHT"
 hint.TextColor3 = COLORS.muted
 hint.TextSize = 8
 hint.Parent = body
@@ -1810,6 +1811,31 @@ local function refreshOnWaterTarget(forceCapture)
     end
 end
 
+local function updateOnWaterHeight(deltaTime)
+    if not onWaterEnabled or onWaterY == nil or not isOnWaterVehicleReady() then
+        return
+    end
+
+    local verticalInput = 0
+    if keyState[Enum.KeyCode.Space] or guiAscendHeld then
+        verticalInput += 1
+    end
+    if keyState[Enum.KeyCode.LeftControl] or guiDescendHeld then
+        verticalInput -= 1
+    end
+
+    verticalInput = math.clamp(verticalInput, -1, 1)
+    if verticalInput == 0 then
+        return
+    end
+
+    -- Match the current Fly speed level and clamp frame time to avoid a
+    -- sudden height jump after a lag spike or window focus pause.
+    local safeDelta = math.clamp(tonumber(deltaTime) or 0, 0, 0.05)
+    local verticalSpeed = getFlightSpeed()
+    onWaterY += verticalInput * verticalSpeed * safeDelta
+end
+
 local function getOnWaterDirection(root)
     if not isOnWaterVehicleReady() or not root or not root.Parent then
         return nil
@@ -2952,6 +2978,7 @@ local vehicleMonitorConnection = RunService.Heartbeat:Connect(function(deltaTime
         if not isOnWaterVehicleReady() then
             setOnWaterEnabled(false)
         else
+            updateOnWaterHeight(deltaTime)
             updateOnWaterLock()
             onWaterAccumulator += deltaTime
             if onWaterAccumulator >= 0.04 then
