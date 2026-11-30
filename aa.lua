@@ -1,396 +1,562 @@
--- Gui to Lua
--- Version: 3.2
+--[[
+    ARCEUS FLY - FIXED V3
+    Roblox Studio LocalScript
 
--- Instances:
+    Installation:
+      Place this file as a LocalScript in StarterPlayer > StarterPlayerScripts.
 
-local main = Instance.new("ScreenGui")
-local Frame = Instance.new("Frame")
-local up = Instance.new("TextButton")
-local down = Instance.new("TextButton")
-local onof = Instance.new("TextButton")
-local TextLabel = Instance.new("TextLabel")
-local plus = Instance.new("TextButton")
-local speed = Instance.new("TextLabel")
-local mine = Instance.new("TextButton")
+    This is a client-side flight controller intended for an experience you own
+    or are authorized to develop. A LocalScript does not grant server-side
+    movement permissions and should not be used to bypass another game's rules.
 
---Properties:
+    Controls:
+      W / A / S / D : Move relative to the camera
+      Space         : Ascend
+      LeftControl   : Descend
+      UP / DOWN     : Nudge the character by 2 studs
+      + / -         : Change flight speed
+      FLY           : Toggle flight
+]]
 
-main.Name = "main"
-main.Parent = game.Players.LocalPlayer:WaitForChild("PlayerGui")
-main.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+local Players = game:GetService("Players")
+local UserInputService = game:GetService("UserInputService")
+local RunService = game:GetService("RunService")
 
-Frame.Parent = main
-Frame.BackgroundColor3 = Color3.fromRGB(163, 255, 137)
-Frame.BorderColor3 = Color3.fromRGB(103, 221, 213)
-Frame.Position = UDim2.new(0.100320168, 0, 0.379746825, 0)
-Frame.Size = UDim2.new(0, 190, 0, 57)
+local player = Players.LocalPlayer
+if not player then
+    return
+end
 
-up.Name = "up"
-up.Parent = Frame
-up.BackgroundColor3 = Color3.fromRGB(79, 255, 152)
-up.Size = UDim2.new(0, 44, 0, 28)
-up.Font = Enum.Font.SourceSans
-up.Text = "UP"
-up.TextColor3 = Color3.fromRGB(0, 0, 0)
-up.TextSize = 14.000
+local playerGui = player:WaitForChild("PlayerGui")
 
-down.Name = "down"
-down.Parent = Frame
-down.BackgroundColor3 = Color3.fromRGB(215, 255, 121)
-down.Position = UDim2.new(0, 0, 0.491228074, 0)
-down.Size = UDim2.new(0, 44, 0, 28)
-down.Font = Enum.Font.SourceSans
-down.Text = "DOWN"
-down.TextColor3 = Color3.fromRGB(0, 0, 0)
-down.TextSize = 14.000
+-- Remove a previous copy so rerunning the LocalScript does not duplicate the GUI.
+local previousGui = playerGui:FindFirstChild("ArceusFlyGui")
+if previousGui then
+    previousGui:Destroy()
+end
 
-onof.Name = "onof"
-onof.Parent = Frame
-onof.BackgroundColor3 = Color3.fromRGB(255, 249, 74)
-onof.Position = UDim2.new(0.702823281, 0, 0.491228074, 0)
-onof.Size = UDim2.new(0, 56, 0, 28)
-onof.Font = Enum.Font.SourceSans
-onof.Text = "fly"
-onof.TextColor3 = Color3.fromRGB(0, 0, 0)
-onof.TextSize = 14.000
+--// GUI -----------------------------------------------------------------------
 
-TextLabel.Parent = Frame
-TextLabel.BackgroundColor3 = Color3.fromRGB(242, 60, 255)
-TextLabel.Position = UDim2.new(0.469327301, 0, 0, 0)
-TextLabel.Size = UDim2.new(0, 100, 0, 28)
-TextLabel.Font = Enum.Font.SourceSans
-TextLabel.Text = "gui by me_ozoneYT"
-TextLabel.TextColor3 = Color3.fromRGB(0, 0, 0)
-TextLabel.TextScaled = true
-TextLabel.TextSize = 14.000
-TextLabel.TextWrapped = true
+local gui = Instance.new("ScreenGui")
+gui.Name = "ArceusFlyGui"
+gui.ResetOnSpawn = false
+gui.IgnoreGuiInset = true
+gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+gui.DisplayOrder = 50
+gui.Parent = playerGui
 
-plus.Name = "plus"
-plus.Parent = Frame
-plus.BackgroundColor3 = Color3.fromRGB(133, 145, 255)
-plus.Position = UDim2.new(0.231578946, 0, 0, 0)
-plus.Size = UDim2.new(0, 45, 0, 28)
-plus.Font = Enum.Font.SourceSans
-plus.Text = "+"
-plus.TextColor3 = Color3.fromRGB(0, 0, 0)
-plus.TextScaled = true
-plus.TextSize = 14.000
-plus.TextWrapped = true
+local frame = Instance.new("Frame")
+frame.Name = "MainFrame"
+frame.Active = true
+frame.BackgroundColor3 = Color3.fromRGB(163, 255, 137)
+frame.BorderSizePixel = 0
+frame.Position = UDim2.new(0.1, 0, 0.38, 0)
+frame.Size = UDim2.fromOffset(270, 98)
+frame.Parent = gui
 
-speed.Name = "speed"
-speed.Parent = Frame
-speed.BackgroundColor3 = Color3.fromRGB(255, 85, 0)
-speed.Position = UDim2.new(0.468421042, 0, 0.491228074, 0)
-speed.Size = UDim2.new(0, 44, 0, 28)
-speed.Font = Enum.Font.SourceSans
-speed.Text = "1"
-speed.TextColor3 = Color3.fromRGB(0, 0, 0)
-speed.TextScaled = true
-speed.TextSize = 14.000
-speed.TextWrapped = true
+local frameCorner = Instance.new("UICorner")
+frameCorner.CornerRadius = UDim.new(0, 9)
+frameCorner.Parent = frame
 
-mine.Name = "mine"
-mine.Parent = Frame
-mine.BackgroundColor3 = Color3.fromRGB(123, 255, 247)
-mine.Position = UDim2.new(0.231578946, 0, 0.491228074, 0)
-mine.Size = UDim2.new(0, 45, 0, 29)
-mine.Font = Enum.Font.SourceSans
-mine.Text = "-"
-mine.TextColor3 = Color3.fromRGB(0, 0, 0)
-mine.TextScaled = true
-mine.TextSize = 14.000
-mine.TextWrapped = true
+local frameStroke = Instance.new("UIStroke")
+frameStroke.Color = Color3.fromRGB(64, 170, 150)
+frameStroke.Thickness = 1.5
+frameStroke.Parent = frame
 
-speeds = 1
+local title = Instance.new("TextLabel")
+title.Name = "Title"
+title.Active = true
+title.BackgroundColor3 = Color3.fromRGB(242, 60, 255)
+title.BorderSizePixel = 0
+title.Position = UDim2.fromOffset(0, 0)
+title.Size = UDim2.new(1, 0, 0, 26)
+title.Font = Enum.Font.GothamBold
+title.Text = "ARCEUS FLY"
+title.TextColor3 = Color3.fromRGB(20, 20, 20)
+title.TextSize = 14
+title.Parent = frame
 
-local speaker = game:GetService("Players").LocalPlayer
+local titleCorner = Instance.new("UICorner")
+titleCorner.CornerRadius = UDim.new(0, 9)
+titleCorner.Parent = title
 
-local chr = game.Players.LocalPlayer.Character
-local hum = chr and chr:FindFirstChildWhichIsA("Humanoid")
+local function makeButton(name, text, position, size, color)
+    local button = Instance.new("TextButton")
+    button.Name = name
+    button.Position = position
+    button.Size = size
+    button.BackgroundColor3 = color
+    button.BorderSizePixel = 0
+    button.AutoButtonColor = true
+    button.Font = Enum.Font.GothamBold
+    button.Text = text
+    button.TextColor3 = Color3.fromRGB(15, 15, 15)
+    button.TextSize = 13
+    button.TextWrapped = true
+    button.Parent = frame
 
-nowe = false
+    local corner = Instance.new("UICorner")
+    corner.CornerRadius = UDim.new(0, 6)
+    corner.Parent = button
 
-game:GetService("StarterGui"):SetCore("SendNotification", { 
-	Title = "GO SUB TO HIM";
-	Text = "fly gui by me_ozoneYT";
-	Icon = "rbxthumb://type=Asset&id=5107182114&w=150&h=150"})
-Duration = 16;
+    return button
+end
 
-Frame.Active = true -- main = gui
-Frame.Draggable = true
+local upButton = makeButton(
+    "UP",
+    "UP",
+    UDim2.fromOffset(8, 33),
+    UDim2.fromOffset(52, 26),
+    Color3.fromRGB(79, 255, 152)
+)
 
-onof.MouseButton1Down:connect(function()
+local downButton = makeButton(
+    "DOWN",
+    "DOWN",
+    UDim2.fromOffset(8, 64),
+    UDim2.fromOffset(52, 26),
+    Color3.fromRGB(215, 255, 121)
+)
 
-	if nowe == true then
-		nowe = false
+local minusButton = makeButton(
+    "Minus",
+    "-",
+    UDim2.fromOffset(66, 33),
+    UDim2.fromOffset(34, 57),
+    Color3.fromRGB(123, 255, 247)
+)
 
-		speaker.Character.Humanoid:SetStateEnabled(Enum.HumanoidStateType.Climbing,true)
-		speaker.Character.Humanoid:SetStateEnabled(Enum.HumanoidStateType.FallingDown,true)
-		speaker.Character.Humanoid:SetStateEnabled(Enum.HumanoidStateType.Flying,true)
-		speaker.Character.Humanoid:SetStateEnabled(Enum.HumanoidStateType.Freefall,true)
-		speaker.Character.Humanoid:SetStateEnabled(Enum.HumanoidStateType.GettingUp,true)
-		speaker.Character.Humanoid:SetStateEnabled(Enum.HumanoidStateType.Jumping,true)
-		speaker.Character.Humanoid:SetStateEnabled(Enum.HumanoidStateType.Landed,true)
-		speaker.Character.Humanoid:SetStateEnabled(Enum.HumanoidStateType.Physics,true)
-		speaker.Character.Humanoid:SetStateEnabled(Enum.HumanoidStateType.PlatformStanding,true)
-		speaker.Character.Humanoid:SetStateEnabled(Enum.HumanoidStateType.Ragdoll,true)
-		speaker.Character.Humanoid:SetStateEnabled(Enum.HumanoidStateType.Running,true)
-		speaker.Character.Humanoid:SetStateEnabled(Enum.HumanoidStateType.RunningNoPhysics,true)
-		speaker.Character.Humanoid:SetStateEnabled(Enum.HumanoidStateType.Seated,true)
-		speaker.Character.Humanoid:SetStateEnabled(Enum.HumanoidStateType.StrafingNoPhysics,true)
-		speaker.Character.Humanoid:SetStateEnabled(Enum.HumanoidStateType.Swimming,true)
-		speaker.Character.Humanoid:ChangeState(Enum.HumanoidStateType.RunningNoPhysics)
-	else 
-		nowe = true
+local speedLabel = Instance.new("TextLabel")
+speedLabel.Name = "Speed"
+speedLabel.Position = UDim2.fromOffset(106, 33)
+speedLabel.Size = UDim2.fromOffset(54, 57)
+speedLabel.BackgroundColor3 = Color3.fromRGB(255, 145, 75)
+speedLabel.BorderSizePixel = 0
+speedLabel.Font = Enum.Font.GothamBold
+speedLabel.TextColor3 = Color3.fromRGB(20, 20, 20)
+speedLabel.TextScaled = true
+speedLabel.TextWrapped = true
+speedLabel.Parent = frame
 
+local speedCorner = Instance.new("UICorner")
+speedCorner.CornerRadius = UDim.new(0, 6)
+speedCorner.Parent = speedLabel
 
+local plusButton = makeButton(
+    "Plus",
+    "+",
+    UDim2.fromOffset(166, 33),
+    UDim2.fromOffset(34, 57),
+    Color3.fromRGB(133, 145, 255)
+)
 
-		for i = 1, speeds do
-			spawn(function()
+local flyButton = makeButton(
+    "FlyToggle",
+    "FLY OFF",
+    UDim2.fromOffset(206, 33),
+    UDim2.fromOffset(56, 57),
+    Color3.fromRGB(255, 249, 74)
+)
 
-				local hb = game:GetService("RunService").Heartbeat	
+-- Make the panel draggable with mouse or touch.
+local dragging = false
+local dragInput = nil
+local dragStart = nil
+local startPosition = nil
 
+title.InputBegan:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1
+        or input.UserInputType == Enum.UserInputType.Touch then
+        dragging = true
+        dragStart = input.Position
+        startPosition = frame.Position
 
-				tpwalking = true
-				local chr = game.Players.LocalPlayer.Character
-				local hum = chr and chr:FindFirstChildWhichIsA("Humanoid")
-				while tpwalking and hb:Wait() and chr and hum and hum.Parent do
-					if hum.MoveDirection.Magnitude > 0 then
-						chr:TranslateBy(hum.MoveDirection)
-					end
-				end
-
-			end)
-		end
-		game.Players.LocalPlayer.Character.Animate.Disabled = true
-		local Char = game.Players.LocalPlayer.Character
-		local Hum = Char:FindFirstChildOfClass("Humanoid") or Char:FindFirstChildOfClass("AnimationController")
-
-		for i,v in next, Hum:GetPlayingAnimationTracks() do
-			v:AdjustSpeed(0)
-		end
-		speaker.Character.Humanoid:SetStateEnabled(Enum.HumanoidStateType.Climbing,false)
-		speaker.Character.Humanoid:SetStateEnabled(Enum.HumanoidStateType.FallingDown,false)
-		speaker.Character.Humanoid:SetStateEnabled(Enum.HumanoidStateType.Flying,false)
-		speaker.Character.Humanoid:SetStateEnabled(Enum.HumanoidStateType.Freefall,false)
-		speaker.Character.Humanoid:SetStateEnabled(Enum.HumanoidStateType.GettingUp,false)
-		speaker.Character.Humanoid:SetStateEnabled(Enum.HumanoidStateType.Jumping,false)
-		speaker.Character.Humanoid:SetStateEnabled(Enum.HumanoidStateType.Landed,false)
-		speaker.Character.Humanoid:SetStateEnabled(Enum.HumanoidStateType.Physics,false)
-		speaker.Character.Humanoid:SetStateEnabled(Enum.HumanoidStateType.PlatformStanding,false)
-		speaker.Character.Humanoid:SetStateEnabled(Enum.HumanoidStateType.Ragdoll,false)
-		speaker.Character.Humanoid:SetStateEnabled(Enum.HumanoidStateType.Running,false)
-		speaker.Character.Humanoid:SetStateEnabled(Enum.HumanoidStateType.RunningNoPhysics,false)
-		speaker.Character.Humanoid:SetStateEnabled(Enum.HumanoidStateType.Seated,false)
-		speaker.Character.Humanoid:SetStateEnabled(Enum.HumanoidStateType.StrafingNoPhysics,false)
-		speaker.Character.Humanoid:SetStateEnabled(Enum.HumanoidStateType.Swimming,false)
-		speaker.Character.Humanoid:ChangeState(Enum.HumanoidStateType.Swimming)
-	end
-
-
-
-
-	if game:GetService("Players").LocalPlayer.Character:FindFirstChildOfClass("Humanoid").RigType == Enum.HumanoidRigType.R6 then
-
-
-
-		local plr = game.Players.LocalPlayer
-		local torso = plr.Character.Torso
-		local flying = true
-		local deb = true
-		local ctrl = {f = 0, b = 0, l = 0, r = 0}
-		local lastctrl = {f = 0, b = 0, l = 0, r = 0}
-		local maxspeed = 50
-		local speed = 0
-
-
-		local bg = Instance.new("BodyGyro", torso)
-		bg.P = 9e4
-		bg.maxTorque = Vector3.new(9e9, 9e9, 9e9)
-		bg.cframe = torso.CFrame
-		local bv = Instance.new("BodyVelocity", torso)
-		bv.velocity = Vector3.new(0,0.1,0)
-		bv.maxForce = Vector3.new(9e9, 9e9, 9e9)
-		if nowe == true then
-			plr.Character.Humanoid.PlatformStand = true
-		end
-		while nowe == true or game:GetService("Players").LocalPlayer.Character.Humanoid.Health == 0 do
-			game:GetService("RunService").RenderStepped:Wait()
-
-			if ctrl.l + ctrl.r ~= 0 or ctrl.f + ctrl.b ~= 0 then
-				speed = speed+.5+(speed/maxspeed)
-				if speed > maxspeed then
-					speed = maxspeed
-				end
-			elseif not (ctrl.l + ctrl.r ~= 0 or ctrl.f + ctrl.b ~= 0) and speed ~= 0 then
-				speed = speed-1
-				if speed < 0 then
-					speed = 0
-				end
-			end
-			if (ctrl.l + ctrl.r) ~= 0 or (ctrl.f + ctrl.b) ~= 0 then
-				bv.velocity = ((game.Workspace.CurrentCamera.CoordinateFrame.lookVector * (ctrl.f+ctrl.b)) + ((game.Workspace.CurrentCamera.CoordinateFrame * CFrame.new(ctrl.l+ctrl.r,(ctrl.f+ctrl.b)*.2,0).p) - game.Workspace.CurrentCamera.CoordinateFrame.p))*speed
-				lastctrl = {f = ctrl.f, b = ctrl.b, l = ctrl.l, r = ctrl.r}
-			elseif (ctrl.l + ctrl.r) == 0 and (ctrl.f + ctrl.b) == 0 and speed ~= 0 then
-				bv.velocity = ((game.Workspace.CurrentCamera.CoordinateFrame.lookVector * (lastctrl.f+lastctrl.b)) + ((game.Workspace.CurrentCamera.CoordinateFrame * CFrame.new(lastctrl.l+lastctrl.r,(lastctrl.f+lastctrl.b)*.2,0).p) - game.Workspace.CurrentCamera.CoordinateFrame.p))*speed
-			else
-				bv.velocity = Vector3.new(0,0,0)
-			end
-			--	game.Players.LocalPlayer.Character.Animate.Disabled = true
-			bg.cframe = game.Workspace.CurrentCamera.CoordinateFrame * CFrame.Angles(-math.rad((ctrl.f+ctrl.b)*50*speed/maxspeed),0,0)
-		end
-		ctrl = {f = 0, b = 0, l = 0, r = 0}
-		lastctrl = {f = 0, b = 0, l = 0, r = 0}
-		speed = 0
-		bg:Destroy()
-		bv:Destroy()
-		plr.Character.Humanoid.PlatformStand = false
-		game.Players.LocalPlayer.Character.Animate.Disabled = false
-		tpwalking = false
-
-
-
-
-	else
-		local plr = game.Players.LocalPlayer
-		local UpperTorso = plr.Character.UpperTorso
-		local flying = true
-		local deb = true
-		local ctrl = {f = 0, b = 0, l = 0, r = 0}
-		local lastctrl = {f = 0, b = 0, l = 0, r = 0}
-		local maxspeed = 50
-		local speed = 0
-
-
-		local bg = Instance.new("BodyGyro", UpperTorso)
-		bg.P = 9e4
-		bg.maxTorque = Vector3.new(9e9, 9e9, 9e9)
-		bg.cframe = UpperTorso.CFrame
-		local bv = Instance.new("BodyVelocity", UpperTorso)
-		bv.velocity = Vector3.new(0,0.1,0)
-		bv.maxForce = Vector3.new(9e9, 9e9, 9e9)
-		if nowe == true then
-			plr.Character.Humanoid.PlatformStand = true
-		end
-		while nowe == true or game:GetService("Players").LocalPlayer.Character.Humanoid.Health == 0 do
-			wait()
-
-			if ctrl.l + ctrl.r ~= 0 or ctrl.f + ctrl.b ~= 0 then
-				speed = speed+.5+(speed/maxspeed)
-				if speed > maxspeed then
-					speed = maxspeed
-				end
-			elseif not (ctrl.l + ctrl.r ~= 0 or ctrl.f + ctrl.b ~= 0) and speed ~= 0 then
-				speed = speed-1
-				if speed < 0 then
-					speed = 0
-				end
-			end
-			if (ctrl.l + ctrl.r) ~= 0 or (ctrl.f + ctrl.b) ~= 0 then
-				bv.velocity = ((game.Workspace.CurrentCamera.CoordinateFrame.lookVector * (ctrl.f+ctrl.b)) + ((game.Workspace.CurrentCamera.CoordinateFrame * CFrame.new(ctrl.l+ctrl.r,(ctrl.f+ctrl.b)*.2,0).p) - game.Workspace.CurrentCamera.CoordinateFrame.p))*speed
-				lastctrl = {f = ctrl.f, b = ctrl.b, l = ctrl.l, r = ctrl.r}
-			elseif (ctrl.l + ctrl.r) == 0 and (ctrl.f + ctrl.b) == 0 and speed ~= 0 then
-				bv.velocity = ((game.Workspace.CurrentCamera.CoordinateFrame.lookVector * (lastctrl.f+lastctrl.b)) + ((game.Workspace.CurrentCamera.CoordinateFrame * CFrame.new(lastctrl.l+lastctrl.r,(lastctrl.f+lastctrl.b)*.2,0).p) - game.Workspace.CurrentCamera.CoordinateFrame.p))*speed
-			else
-				bv.velocity = Vector3.new(0,0,0)
-			end
-
-			bg.cframe = game.Workspace.CurrentCamera.CoordinateFrame * CFrame.Angles(-math.rad((ctrl.f+ctrl.b)*50*speed/maxspeed),0,0)
-		end
-		ctrl = {f = 0, b = 0, l = 0, r = 0}
-		lastctrl = {f = 0, b = 0, l = 0, r = 0}
-		speed = 0
-		bg:Destroy()
-		bv:Destroy()
-		plr.Character.Humanoid.PlatformStand = false
-		game.Players.LocalPlayer.Character.Animate.Disabled = false
-		tpwalking = false
-
-
-
-	end
-
-
-
-
-
+        input.Changed:Connect(function()
+            if input.UserInputState == Enum.UserInputState.End then
+                dragging = false
+            end
+        end)
+    end
 end)
 
-
-up.MouseButton1Down:connect(function()
-	game.Players.LocalPlayer.Character.HumanoidRootPart.CFrame = game.Players.LocalPlayer.Character.HumanoidRootPart.CFrame * CFrame.new(0,2,0)
-	
+title.InputChanged:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseMovement
+        or input.UserInputType == Enum.UserInputType.Touch then
+        dragInput = input
+    end
 end)
 
-
-down.MouseButton1Down:connect(function()
-
-	game.Players.LocalPlayer.Character.HumanoidRootPart.CFrame = game.Players.LocalPlayer.Character.HumanoidRootPart.CFrame * CFrame.new(0,-2,0)
-
+local dragConnection = UserInputService.InputChanged:Connect(function(input)
+    if dragging and dragInput and input == dragInput and dragStart and startPosition then
+        local delta = input.Position - dragStart
+        frame.Position = UDim2.new(
+            startPosition.X.Scale,
+            startPosition.X.Offset + delta.X,
+            startPosition.Y.Scale,
+            startPosition.Y.Offset + delta.Y
+        )
+    end
 end)
 
+--// Character and flight state -----------------------------------------------
 
-game:GetService("Players").LocalPlayer.CharacterAdded:Connect(function(char)
-	wait(0.7)
-	game.Players.LocalPlayer.Character.Humanoid.PlatformStand = false
-	game.Players.LocalPlayer.Character.Animate.Disabled = false
+local MIN_SPEED_LEVEL = 1
+local MAX_SPEED_LEVEL = 10
+local speedLevel = 1
 
+local currentCharacter = nil
+local currentHumanoid = nil
+local currentRoot = nil
+local diedConnection = nil
+
+local keyState = {}
+
+local flight = {
+    active = false,
+    humanoid = nil,
+    root = nil,
+    originalPlatformStand = nil,
+    originalAutoRotate = nil,
+    attachment = nil,
+    linearVelocity = nil,
+    alignOrientation = nil,
+    heartbeatConnection = nil,
+}
+
+local function getFlightSpeed()
+    -- Level 1 = 16 studs/second; level 10 = 88 studs/second.
+    return 16 + ((speedLevel - 1) * 8)
+end
+
+local function updateSpeedLabel()
+    speedLabel.Text = "SPD\n" .. tostring(speedLevel)
+end
+
+local function updateFlyButton()
+    if flight.active then
+        flyButton.Text = "FLY ON"
+        flyButton.BackgroundColor3 = Color3.fromRGB(110, 255, 125)
+    else
+        flyButton.Text = "FLY OFF"
+        flyButton.BackgroundColor3 = Color3.fromRGB(255, 249, 74)
+    end
+end
+
+local function clearKeyState()
+    for keyCode in pairs(keyState) do
+        keyState[keyCode] = nil
+    end
+end
+
+local function stopFlight()
+    local oldHumanoid = flight.humanoid
+    local oldPlatformStand = flight.originalPlatformStand
+    local oldAutoRotate = flight.originalAutoRotate
+
+    -- Mark inactive first so a running Heartbeat callback cannot restart work.
+    flight.active = false
+
+    if flight.heartbeatConnection then
+        flight.heartbeatConnection:Disconnect()
+        flight.heartbeatConnection = nil
+    end
+
+    if flight.linearVelocity then
+        flight.linearVelocity:Destroy()
+        flight.linearVelocity = nil
+    end
+
+    if flight.alignOrientation then
+        flight.alignOrientation:Destroy()
+        flight.alignOrientation = nil
+    end
+
+    if flight.attachment then
+        flight.attachment:Destroy()
+        flight.attachment = nil
+    end
+
+    flight.root = nil
+    flight.humanoid = nil
+    flight.originalPlatformStand = nil
+    flight.originalAutoRotate = nil
+
+    clearKeyState()
+
+    if oldHumanoid and oldHumanoid.Parent then
+        if oldPlatformStand ~= nil then
+            oldHumanoid.PlatformStand = oldPlatformStand
+        end
+
+        if oldAutoRotate ~= nil then
+            oldHumanoid.AutoRotate = oldAutoRotate
+        end
+
+        if oldHumanoid.Health > 0 and oldPlatformStand == false then
+            oldHumanoid:ChangeState(Enum.HumanoidStateType.GettingUp)
+        end
+    end
+
+    updateFlyButton()
+end
+
+local function getMovementDirection(camera)
+    local direction = Vector3.zero
+    local lookVector = camera.CFrame.LookVector
+    local rightVector = camera.CFrame.RightVector
+
+    if keyState[Enum.KeyCode.W] then
+        direction += lookVector
+    end
+    if keyState[Enum.KeyCode.S] then
+        direction -= lookVector
+    end
+    if keyState[Enum.KeyCode.D] then
+        direction += rightVector
+    end
+    if keyState[Enum.KeyCode.A] then
+        direction -= rightVector
+    end
+    if keyState[Enum.KeyCode.Space] then
+        direction += Vector3.yAxis
+    end
+    if keyState[Enum.KeyCode.LeftControl] then
+        direction -= Vector3.yAxis
+    end
+
+    if direction.Magnitude > 1 then
+        direction = direction.Unit
+    end
+
+    return direction
+end
+
+local function startFlight()
+    if flight.active then
+        return true
+    end
+
+    local character = currentCharacter
+    local humanoid = currentHumanoid
+    local root = currentRoot
+
+    if not character or not character.Parent
+        or not humanoid or not humanoid.Parent
+        or not root or not root.Parent
+        or humanoid.Health <= 0 then
+        flyButton.Text = "NO PLAYER"
+        task.delay(1, updateFlyButton)
+        return false
+    end
+
+    -- Remove any stale controller before creating a new one.
+    stopFlight()
+
+    local attachment = Instance.new("Attachment")
+    attachment.Name = "ArceusFlyAttachment"
+    attachment.Parent = root
+
+    local linearVelocity = Instance.new("LinearVelocity")
+    linearVelocity.Name = "ArceusFlyVelocity"
+    linearVelocity.Attachment0 = attachment
+    linearVelocity.RelativeTo = Enum.ActuatorRelativeTo.World
+    linearVelocity.VelocityConstraintMode = Enum.VelocityConstraintMode.Vector
+    linearVelocity.VectorVelocity = Vector3.zero
+    linearVelocity.ForceLimitsEnabled = false
+    linearVelocity.Parent = root
+
+    local alignOrientation = Instance.new("AlignOrientation")
+    alignOrientation.Name = "ArceusFlyOrientation"
+    alignOrientation.Mode = Enum.OrientationAlignmentMode.OneAttachment
+    alignOrientation.Attachment0 = attachment
+    alignOrientation.Responsiveness = 20
+    alignOrientation.MaxTorque = 1000000
+    alignOrientation.RigidityEnabled = false
+    alignOrientation.CFrame = root.CFrame.Rotation
+    alignOrientation.Parent = root
+
+    flight.active = true
+    flight.humanoid = humanoid
+    flight.root = root
+    flight.originalPlatformStand = humanoid.PlatformStand
+    flight.originalAutoRotate = humanoid.AutoRotate
+    flight.attachment = attachment
+    flight.linearVelocity = linearVelocity
+    flight.alignOrientation = alignOrientation
+
+    humanoid.AutoRotate = false
+    humanoid.PlatformStand = true
+    humanoid:ChangeState(Enum.HumanoidStateType.Physics)
+
+    flight.heartbeatConnection = RunService.Heartbeat:Connect(function()
+        if not flight.active then
+            return
+        end
+
+        if not humanoid.Parent or humanoid.Health <= 0 or not root.Parent then
+            stopFlight()
+            return
+        end
+
+        local camera = workspace.CurrentCamera
+        if not camera then
+            linearVelocity.VectorVelocity = Vector3.zero
+            return
+        end
+
+        local direction = getMovementDirection(camera)
+
+        -- Fallback for the default mobile thumbstick / gamepad movement input.
+        if direction.Magnitude == 0 and humanoid.MoveDirection.Magnitude > 0 then
+            direction = humanoid.MoveDirection
+        end
+
+        if direction.Magnitude > 1 then
+            direction = direction.Unit
+        end
+
+        linearVelocity.VectorVelocity = direction * getFlightSpeed()
+        alignOrientation.CFrame = camera.CFrame.Rotation
+    end)
+
+    updateFlyButton()
+    return true
+end
+
+local function toggleFlight()
+    if flight.active then
+        stopFlight()
+    else
+        startFlight()
+    end
+end
+
+--// Button actions ------------------------------------------------------------
+
+local function nudgeCharacter(verticalOffset)
+    if not currentRoot or not currentRoot.Parent then
+        return
+    end
+
+    currentRoot.CFrame = currentRoot.CFrame + Vector3.new(0, verticalOffset, 0)
+end
+
+upButton.Activated:Connect(function()
+    nudgeCharacter(2)
 end)
 
-
-plus.MouseButton1Down:connect(function()
-	speeds = speeds + 1
-	speed.Text = speeds
-	if nowe == true then
-		
-
-	tpwalking = false
-	for i = 1, speeds do
-		spawn(function()
-
-			local hb = game:GetService("RunService").Heartbeat	
-
-
-			tpwalking = true
-			local chr = game.Players.LocalPlayer.Character
-			local hum = chr and chr:FindFirstChildWhichIsA("Humanoid")
-			while tpwalking and hb:Wait() and chr and hum and hum.Parent do
-				if hum.MoveDirection.Magnitude > 0 then
-					chr:TranslateBy(hum.MoveDirection)
-				end
-			end
-
-		end)
-		end
-		end
+downButton.Activated:Connect(function()
+    nudgeCharacter(-2)
 end)
-mine.MouseButton1Down:connect(function()
-	if speeds == 1 then
-		speed.Text = 'can not be less than 1'
-		wait(1)
-		speed.Text = speeds
-	else
-	speeds = speeds - 1
-		speed.Text = speeds
-		if nowe == true then
-	tpwalking = false
-	for i = 1, speeds do
-		spawn(function()
 
-			local hb = game:GetService("RunService").Heartbeat	
+plusButton.Activated:Connect(function()
+    speedLevel = math.min(speedLevel + 1, MAX_SPEED_LEVEL)
+    updateSpeedLabel()
+end)
 
+minusButton.Activated:Connect(function()
+    speedLevel = math.max(speedLevel - 1, MIN_SPEED_LEVEL)
+    updateSpeedLabel()
+end)
 
-			tpwalking = true
-			local chr = game.Players.LocalPlayer.Character
-			local hum = chr and chr:FindFirstChildWhichIsA("Humanoid")
-			while tpwalking and hb:Wait() and chr and hum and hum.Parent do
-				if hum.MoveDirection.Magnitude > 0 then
-					chr:TranslateBy(hum.MoveDirection)
-				end
-			end
+flyButton.Activated:Connect(toggleFlight)
 
-		end)
-		end
-		end
-		end
+--// Keyboard controls ---------------------------------------------------------
+
+local inputBeganConnection = UserInputService.InputBegan:Connect(function(input, gameProcessed)
+    if input.UserInputType ~= Enum.UserInputType.Keyboard then
+        return
+    end
+
+    if gameProcessed or UserInputService:GetFocusedTextBox() then
+        return
+    end
+
+    keyState[input.KeyCode] = true
+end)
+
+local inputEndedConnection = UserInputService.InputEnded:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.Keyboard then
+        keyState[input.KeyCode] = nil
+    end
+end)
+
+local focusReleasedConnection = UserInputService.WindowFocusReleased:Connect(clearKeyState)
+
+--// Respawn handling ----------------------------------------------------------
+
+local function setCharacter(character)
+    stopFlight()
+
+    if diedConnection then
+        diedConnection:Disconnect()
+        diedConnection = nil
+    end
+
+    currentCharacter = character
+    currentHumanoid = character:WaitForChild("Humanoid", 10)
+    currentRoot = character:WaitForChild("HumanoidRootPart", 10)
+
+    if not currentHumanoid or not currentRoot then
+        currentHumanoid = nil
+        currentRoot = nil
+        return
+    end
+
+    diedConnection = currentHumanoid.Died:Connect(function()
+        stopFlight()
+    end)
+
+    updateFlyButton()
+end
+
+local characterAddedConnection = player.CharacterAdded:Connect(function(character)
+    task.spawn(setCharacter, character)
+end)
+
+local characterRemovingConnection = player.CharacterRemoving:Connect(function(character)
+    if character == currentCharacter then
+        stopFlight()
+
+        if diedConnection then
+            diedConnection:Disconnect()
+            diedConnection = nil
+        end
+
+        currentCharacter = nil
+        currentHumanoid = nil
+        currentRoot = nil
+    end
+end)
+
+if player.Character then
+    task.spawn(setCharacter, player.Character)
+else
+    local character = player.CharacterAdded:Wait()
+    task.spawn(setCharacter, character)
+end
+
+updateSpeedLabel()
+updateFlyButton()
+
+--// Cleanup -------------------------------------------------------------------
+
+local destroyingConnection = script.Destroying:Connect(function()
+    stopFlight()
+
+    if diedConnection then
+        diedConnection:Disconnect()
+        diedConnection = nil
+    end
+
+    dragConnection:Disconnect()
+    inputBeganConnection:Disconnect()
+    inputEndedConnection:Disconnect()
+    focusReleasedConnection:Disconnect()
+    characterAddedConnection:Disconnect()
+    characterRemovingConnection:Disconnect()
+
+    if gui and gui.Parent then
+        gui:Destroy()
+    end
 end)
