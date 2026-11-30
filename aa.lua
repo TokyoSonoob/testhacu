@@ -73,7 +73,7 @@ frame.Active = true
 frame.BackgroundColor3 = COLORS.panel
 frame.BorderSizePixel = 0
 frame.Position = UDim2.new(0.08, 0, 0.30, 0)
-frame.Size = UDim2.fromOffset(306, 415)
+frame.Size = UDim2.fromOffset(306, 500)
 frame.ClipsDescendants = true
 frame.Parent = gui
 
@@ -384,11 +384,29 @@ local vehicleButton = makeButton(
     COLORS.button
 )
 
+local noclipButton = makeButton(
+    "NoclipToggle",
+    "NOCLIP  •  OFF",
+    UDim2.fromOffset(13, 378),
+    UDim2.fromOffset(280, 32),
+    COLORS.button
+)
+noclipButton.TextSize = 10
+
+local friendButton = makeButton(
+    "FindFriend",
+    "⌖  FIND FRIEND / PLAYER",
+    UDim2.fromOffset(13, 416),
+    UDim2.fromOffset(280, 32),
+    COLORS.button
+)
+friendButton.TextSize = 10
+
 local hint = Instance.new("TextLabel")
 hint.Name = "Hint"
 hint.BackgroundColor3 = COLORS.panelInner
 hint.BorderSizePixel = 0
-hint.Position = UDim2.fromOffset(13, 352)
+hint.Position = UDim2.fromOffset(13, 455)
 hint.Size = UDim2.fromOffset(280, 18)
 hint.Font = Enum.Font.GothamMedium
 hint.Text = "WASD MOVE  •  ▲ UP / ▼ DOWN  •  +/- SPEED"
@@ -397,9 +415,165 @@ hint.TextSize = 8
 hint.Parent = body
 addCorner(hint, 8)
 
+-- Player Finder popup. It is a child of the main frame so it follows dragging.
+local friendPanel = Instance.new("Frame")
+friendPanel.Name = "FriendFinderPanel"
+friendPanel.Position = UDim2.fromOffset(13, 50)
+friendPanel.Size = UDim2.fromOffset(280, 435)
+friendPanel.BackgroundColor3 = COLORS.panelTop
+friendPanel.BorderSizePixel = 0
+friendPanel.Visible = false
+friendPanel.ZIndex = 20
+friendPanel.Parent = frame
+addCorner(friendPanel, 11)
+addStroke(friendPanel, COLORS.purple, 0.2)
+
+local friendHeader = Instance.new("TextLabel")
+friendHeader.Name = "Header"
+friendHeader.BackgroundTransparency = 1
+friendHeader.Position = UDim2.fromOffset(10, 8)
+friendHeader.Size = UDim2.fromOffset(205, 25)
+friendHeader.Font = Enum.Font.GothamBold
+friendHeader.Text = "FIND FRIEND"
+friendHeader.TextColor3 = COLORS.text
+friendHeader.TextSize = 12
+friendHeader.TextXAlignment = Enum.TextXAlignment.Left
+friendHeader.ZIndex = 21
+friendHeader.Parent = friendPanel
+
+local friendCloseButton = Instance.new("TextButton")
+friendCloseButton.Name = "Close"
+friendCloseButton.Position = UDim2.fromOffset(244, 7)
+friendCloseButton.Size = UDim2.fromOffset(27, 27)
+friendCloseButton.BackgroundColor3 = COLORS.button
+friendCloseButton.BorderSizePixel = 0
+friendCloseButton.Font = Enum.Font.GothamBold
+friendCloseButton.Text = "×"
+friendCloseButton.TextColor3 = COLORS.text
+friendCloseButton.TextSize = 17
+friendCloseButton.ZIndex = 21
+friendCloseButton.Parent = friendPanel
+addCorner(friendCloseButton, 8)
+
+local friendSearchBox = Instance.new("TextBox")
+friendSearchBox.Name = "Search"
+friendSearchBox.Position = UDim2.fromOffset(8, 43)
+friendSearchBox.Size = UDim2.fromOffset(264, 31)
+friendSearchBox.BackgroundColor3 = COLORS.panelInner
+friendSearchBox.BorderSizePixel = 0
+friendSearchBox.ClearTextOnFocus = false
+friendSearchBox.Font = Enum.Font.Gotham
+friendSearchBox.PlaceholderText = "Search player name..."
+friendSearchBox.PlaceholderColor3 = COLORS.muted
+friendSearchBox.Text = ""
+friendSearchBox.TextColor3 = COLORS.text
+friendSearchBox.TextSize = 10
+friendSearchBox.TextXAlignment = Enum.TextXAlignment.Left
+friendSearchBox.ZIndex = 21
+friendSearchBox.Parent = friendPanel
+addCorner(friendSearchBox, 8)
+
+local friendCountLabel = Instance.new("TextLabel")
+friendCountLabel.Name = "PlayerCount"
+friendCountLabel.BackgroundTransparency = 1
+friendCountLabel.Position = UDim2.fromOffset(10, 78)
+friendCountLabel.Size = UDim2.fromOffset(260, 17)
+friendCountLabel.Font = Enum.Font.GothamMedium
+friendCountLabel.Text = "PLAYERS IN THIS SERVER"
+friendCountLabel.TextColor3 = COLORS.muted
+friendCountLabel.TextSize = 8
+friendCountLabel.TextXAlignment = Enum.TextXAlignment.Left
+friendCountLabel.ZIndex = 21
+friendCountLabel.Parent = friendPanel
+
+local clearMarkerButton = Instance.new("TextButton")
+clearMarkerButton.Name = "ClearMarker"
+clearMarkerButton.Position = UDim2.fromOffset(8, 100)
+clearMarkerButton.Size = UDim2.fromOffset(264, 30)
+clearMarkerButton.BackgroundColor3 = Color3.fromRGB(74, 42, 58)
+clearMarkerButton.BorderSizePixel = 0
+clearMarkerButton.Font = Enum.Font.GothamBold
+clearMarkerButton.Text = "✕  CLEAR MARKER"
+clearMarkerButton.TextColor3 = Color3.fromRGB(255, 220, 228)
+clearMarkerButton.TextSize = 9
+clearMarkerButton.ZIndex = 21
+clearMarkerButton.Parent = friendPanel
+addCorner(clearMarkerButton, 8)
+
+local friendList = Instance.new("ScrollingFrame")
+friendList.Name = "PlayerList"
+friendList.Position = UDim2.fromOffset(8, 139)
+friendList.Size = UDim2.fromOffset(264, 278)
+friendList.BackgroundColor3 = COLORS.panelInner
+friendList.BorderSizePixel = 0
+friendList.ScrollBarThickness = 4
+friendList.ScrollBarImageColor3 = COLORS.purple
+friendList.CanvasSize = UDim2.new()
+friendList.AutomaticCanvasSize = Enum.AutomaticSize.Y
+friendList.ZIndex = 21
+friendList.Parent = friendPanel
+addCorner(friendList, 8)
+
+local friendListLayout = Instance.new("UIListLayout")
+friendListLayout.Padding = UDim.new(0, 5)
+friendListLayout.SortOrder = Enum.SortOrder.LayoutOrder
+friendListLayout.Parent = friendList
+
+local friendPanelHint = Instance.new("TextLabel")
+friendPanelHint.BackgroundTransparency = 1
+friendPanelHint.Position = UDim2.fromOffset(10, 418)
+friendPanelHint.Size = UDim2.fromOffset(260, 13)
+friendPanelHint.Font = Enum.Font.GothamMedium
+friendPanelHint.Text = "SELECT A PLAYER TO SHOW THE DIRECTION ARROW"
+friendPanelHint.TextColor3 = COLORS.muted
+friendPanelHint.TextSize = 7
+friendPanelHint.ZIndex = 21
+friendPanelHint.Parent = friendPanel
+
+-- Direction marker shown over the game view.
+local markerFrame = Instance.new("Frame")
+markerFrame.Name = "PlayerDirectionMarker"
+markerFrame.AnchorPoint = Vector2.new(0.5, 0.5)
+markerFrame.Size = UDim2.fromOffset(158, 42)
+markerFrame.BackgroundColor3 = COLORS.panel
+markerFrame.BackgroundTransparency = 0.08
+markerFrame.BorderSizePixel = 0
+markerFrame.Visible = false
+markerFrame.ZIndex = 1000
+markerFrame.Parent = gui
+addCorner(markerFrame, 10)
+addStroke(markerFrame, COLORS.purple, 0.12)
+
+local markerArrow = Instance.new("TextLabel")
+markerArrow.Name = "Arrow"
+markerArrow.BackgroundTransparency = 1
+markerArrow.Position = UDim2.fromOffset(3, 3)
+markerArrow.Size = UDim2.fromOffset(36, 36)
+markerArrow.Font = Enum.Font.GothamBlack
+markerArrow.Text = "➤"
+markerArrow.TextColor3 = COLORS.purple
+markerArrow.TextSize = 27
+markerArrow.ZIndex = 1001
+markerArrow.Parent = markerFrame
+
+local markerInfo = Instance.new("TextLabel")
+markerInfo.Name = "TargetInfo"
+markerInfo.BackgroundTransparency = 1
+markerInfo.Position = UDim2.fromOffset(40, 3)
+markerInfo.Size = UDim2.fromOffset(113, 36)
+markerInfo.Font = Enum.Font.GothamBold
+markerInfo.Text = "PLAYER\n-- studs"
+markerInfo.TextColor3 = COLORS.text
+markerInfo.TextSize = 8
+markerInfo.TextXAlignment = Enum.TextXAlignment.Left
+markerInfo.TextYAlignment = Enum.TextYAlignment.Center
+markerInfo.TextWrapped = true
+markerInfo.ZIndex = 1001
+markerInfo.Parent = markerFrame
+
 --// COLLAPSE / EXPAND --------------------------------------------------------
 local expanded = true
-local expandedSize = UDim2.fromOffset(306, 415)
+local expandedSize = UDim2.fromOffset(306, 500)
 local collapsedSize = UDim2.fromOffset(306, 43)
 local collapseTween
 
@@ -412,6 +586,7 @@ collapseButton.Activated:Connect(function()
 
     if expanded then
         body.Visible = true
+        friendPanel.Visible = false
         collapseButton.Text = "−"
         collapseTween = TweenService:Create(
             frame,
@@ -420,6 +595,8 @@ collapseButton.Activated:Connect(function()
         )
         collapseTween:Play()
     else
+        friendPanel.Visible = false
+        body.Visible = false
         collapseButton.Text = "+"
         collapseTween = TweenService:Create(
             frame,
@@ -483,6 +660,7 @@ local speedLevel = 1
 local currentCharacter = nil
 local currentHumanoid = nil
 local currentRoot = nil
+local vehicleState
 local diedConnection = nil
 local seatedConnection = nil
 local keyState = {}
@@ -502,6 +680,8 @@ local flight = {
     linearVelocity = nil,
     alignOrientation = nil,
     heartbeatConnection = nil,
+    vehicleMode = false,
+    vehicleSeatPart = nil,
 }
 
 local function isPressInput(input)
@@ -547,7 +727,7 @@ end
 
 local function updateFlyButton()
     if flight.active then
-        flyButton.Text = "✦  FLY ON"
+        flyButton.Text = flight.vehicleMode and "✦  VEHICLE FLY ON" or "✦  FLY ON"
         flyButton.BackgroundColor3 = Color3.fromRGB(37, 78, 67)
         flyButton.TextColor3 = COLORS.green
     else
@@ -595,6 +775,8 @@ local function stopFlight()
 
     flight.root = nil
     flight.humanoid = nil
+    flight.vehicleMode = false
+    flight.vehicleSeatPart = nil
     flight.originalPlatformStand = nil
     flight.originalAutoRotate = nil
     flight.originalWalkSpeed = nil
@@ -686,25 +868,39 @@ local function startFlight()
 
     local character = currentCharacter
     local humanoid = currentHumanoid
-    local root = currentRoot
 
     if not character or not character.Parent
         or not humanoid or not humanoid.Parent
-        or not root or not root.Parent
         or humanoid.Health <= 0 then
         flyButton.Text = "NO CHARACTER"
         task.delay(1, updateFlyButton)
         return false
     end
 
+    -- If seated in a detected vehicle, attach the flight movers to the
+    -- vehicle's assembly root so the whole welded vehicle is controlled.
+    local vehicleMode = vehicleState.isVehicle
+        and vehicleState.seatPart ~= nil
+        and humanoid.SeatPart == vehicleState.seatPart
+        and vehicleState.root ~= nil
+        and vehicleState.root.Parent ~= nil
+
+    local root = vehicleMode and vehicleState.root or currentRoot
+
+    if not root or not root.Parent or root.Anchored then
+        flyButton.Text = vehicleMode and "VEHICLE ROOT UNAVAILABLE" or "NO CHARACTER"
+        task.delay(1.5, updateFlyButton)
+        return false
+    end
+
     stopFlight()
 
     local attachment = Instance.new("Attachment")
-    attachment.Name = "ArceusFlyAttachment"
+    attachment.Name = vehicleMode and "ArceusVehicleFlyAttachment" or "ArceusFlyAttachment"
     attachment.Parent = root
 
     local linearVelocity = Instance.new("LinearVelocity")
-    linearVelocity.Name = "ArceusFlyVelocity"
+    linearVelocity.Name = vehicleMode and "ArceusVehicleFlyVelocity" or "ArceusFlyVelocity"
     linearVelocity.Attachment0 = attachment
     linearVelocity.RelativeTo = Enum.ActuatorRelativeTo.World
     linearVelocity.VelocityConstraintMode = Enum.VelocityConstraintMode.Vector
@@ -713,7 +909,7 @@ local function startFlight()
     linearVelocity.Parent = root
 
     local alignOrientation = Instance.new("AlignOrientation")
-    alignOrientation.Name = "ArceusFlyOrientation"
+    alignOrientation.Name = vehicleMode and "ArceusVehicleFlyOrientation" or "ArceusFlyOrientation"
     alignOrientation.Mode = Enum.OrientationAlignmentMode.OneAttachment
     alignOrientation.Attachment0 = attachment
     alignOrientation.Responsiveness = 20
@@ -725,21 +921,26 @@ local function startFlight()
     flight.active = true
     flight.humanoid = humanoid
     flight.root = root
-    flight.originalPlatformStand = humanoid.PlatformStand
-    flight.originalAutoRotate = humanoid.AutoRotate
-    flight.originalWalkSpeed = humanoid.WalkSpeed
-    flight.originalJumpPower = humanoid.JumpPower
-    flight.originalJumpHeight = humanoid.JumpHeight
+    flight.vehicleMode = vehicleMode
+    flight.vehicleSeatPart = vehicleMode and vehicleState.seatPart or nil
     flight.attachment = attachment
     flight.linearVelocity = linearVelocity
     flight.alignOrientation = alignOrientation
 
-    humanoid.PlatformStand = false
-    humanoid.AutoRotate = false
-    humanoid.WalkSpeed = 0
-    humanoid.JumpPower = 0
-    humanoid.JumpHeight = 0
-    humanoid:ChangeState(Enum.HumanoidStateType.Freefall)
+    if not vehicleMode then
+        flight.originalPlatformStand = humanoid.PlatformStand
+        flight.originalAutoRotate = humanoid.AutoRotate
+        flight.originalWalkSpeed = humanoid.WalkSpeed
+        flight.originalJumpPower = humanoid.JumpPower
+        flight.originalJumpHeight = humanoid.JumpHeight
+
+        humanoid.PlatformStand = false
+        humanoid.AutoRotate = false
+        humanoid.WalkSpeed = 0
+        humanoid.JumpPower = 0
+        humanoid.JumpHeight = 0
+        humanoid:ChangeState(Enum.HumanoidStateType.Freefall)
+    end
 
     flight.heartbeatConnection = RunService.Heartbeat:Connect(function()
         if not flight.active then
@@ -747,6 +948,11 @@ local function startFlight()
         end
 
         if not humanoid.Parent or humanoid.Health <= 0 or not root.Parent then
+            stopFlight()
+            return
+        end
+
+        if vehicleMode and humanoid.SeatPart ~= flight.vehicleSeatPart then
             stopFlight()
             return
         end
@@ -759,7 +965,8 @@ local function startFlight()
 
         local direction = getMovementDirection(camera)
 
-        if direction.Magnitude == 0 and humanoid.MoveDirection.Magnitude > 0 then
+        if not vehicleMode and direction.Magnitude == 0
+            and humanoid.MoveDirection.Magnitude > 0 then
             local move = humanoid.MoveDirection
             direction = Vector3.new(move.X, 0, move.Z)
         end
@@ -799,6 +1006,236 @@ local function toggleFlight()
     end
 end
 
+--// PLAYER FINDER -----------------------------------------------------------
+local selectedPlayer = nil
+local friendRows = {}
+local friendStatusCache = {}
+
+local function clearPlayerMarker()
+    selectedPlayer = nil
+    markerFrame.Visible = false
+    markerInfo.Text = "PLAYER\n-- studs"
+end
+
+local function closeFriendPanel()
+    friendPanel.Visible = false
+    body.Visible = true
+end
+
+local function selectPlayerForMarker(targetPlayer)
+    if not targetPlayer or targetPlayer == player or targetPlayer.Parent ~= Players then
+        return
+    end
+
+    selectedPlayer = targetPlayer
+    markerFrame.Visible = true
+    markerInfo.Text = targetPlayer.DisplayName .. "\nFinding position..."
+    closeFriendPanel()
+end
+
+local function clearFriendRows()
+    for _, row in ipairs(friendRows) do
+        if row and row.Parent then
+            row:Destroy()
+        end
+    end
+    table.clear(friendRows)
+end
+
+local function refreshFriendList()
+    clearFriendRows()
+
+    local query = string.lower(friendSearchBox.Text or "")
+    local candidates = {}
+
+    for _, otherPlayer in ipairs(Players:GetPlayers()) do
+        if otherPlayer ~= player then
+            local name = string.lower(otherPlayer.Name)
+            local displayName = string.lower(otherPlayer.DisplayName)
+            if query == "" or string.find(name, query, 1, true)
+                or string.find(displayName, query, 1, true) then
+                table.insert(candidates, otherPlayer)
+            end
+        end
+    end
+
+    table.sort(candidates, function(a, b)
+        return string.lower(a.DisplayName) < string.lower(b.DisplayName)
+    end)
+
+    friendCountLabel.Text = string.format(
+        "PLAYERS IN THIS SERVER  •  %d FOUND",
+        #candidates
+    )
+
+    if #candidates == 0 then
+        local empty = Instance.new("TextLabel")
+        empty.Name = "EmptyState"
+        empty.Size = UDim2.new(1, -12, 0, 46)
+        empty.BackgroundTransparency = 1
+        empty.Font = Enum.Font.GothamMedium
+        empty.Text = "No matching players in this server"
+        empty.TextColor3 = COLORS.muted
+        empty.TextSize = 9
+        empty.ZIndex = 22
+        empty.Parent = friendList
+        table.insert(friendRows, empty)
+        return
+    end
+
+    for index, otherPlayer in ipairs(candidates) do
+        local row = Instance.new("TextButton")
+        row.Name = "Player_" .. tostring(otherPlayer.UserId)
+        row.LayoutOrder = index
+        row.Size = UDim2.new(1, -10, 0, 38)
+        row.BackgroundColor3 = COLORS.button
+        row.BorderSizePixel = 0
+        row.AutoButtonColor = true
+        row.Font = Enum.Font.GothamMedium
+        local friendStatus = friendStatusCache[otherPlayer.UserId]
+        local prefix = friendStatus == true and "★ FRIEND  •  "
+            or (friendStatus == false and "PLAYER  •  " or "")
+        row.Text = prefix .. string.format("%s   @%s", otherPlayer.DisplayName, otherPlayer.Name)
+        row.TextColor3 = friendStatus == true and COLORS.green or COLORS.text
+        row.TextSize = 9
+        row.TextXAlignment = Enum.TextXAlignment.Left
+        row.TextTruncate = Enum.TextTruncate.AtEnd
+        row.ZIndex = 22
+        row.Parent = friendList
+        addCorner(row, 7)
+
+        local rowPadding = Instance.new("UIPadding")
+        rowPadding.PaddingLeft = UDim.new(0, 9)
+        rowPadding.PaddingRight = UDim.new(0, 7)
+        rowPadding.Parent = row
+
+        row.Activated:Connect(function()
+            selectPlayerForMarker(otherPlayer)
+        end)
+
+        if friendStatus == nil then
+            task.spawn(function()
+                local ok, isFriend = pcall(function()
+                    return player:IsFriendsWith(otherPlayer.UserId)
+                end)
+                if ok then
+                    friendStatusCache[otherPlayer.UserId] = isFriend
+                    if row.Parent then
+                        local tag = isFriend and "★ FRIEND  •  " or "PLAYER  •  "
+                        row.Text = tag .. string.format(
+                            "%s   @%s",
+                            otherPlayer.DisplayName,
+                            otherPlayer.Name
+                        )
+                        row.TextColor3 = isFriend and COLORS.green or COLORS.text
+                    end
+                end
+            end)
+        end
+
+        table.insert(friendRows, row)
+    end
+end
+
+friendButton.Activated:Connect(function()
+    if friendPanel.Visible then
+        closeFriendPanel()
+    else
+        friendPanel.Visible = true
+        body.Visible = false
+        friendSearchBox:ReleaseFocus()
+        refreshFriendList()
+    end
+end)
+
+friendCloseButton.Activated:Connect(closeFriendPanel)
+clearMarkerButton.Activated:Connect(clearPlayerMarker)
+friendSearchBox:GetPropertyChangedSignal("Text"):Connect(refreshFriendList)
+
+local playerAddedConnection = Players.PlayerAdded:Connect(function()
+    if friendPanel.Visible then
+        refreshFriendList()
+    end
+end)
+
+local playerRemovingConnection = Players.PlayerRemoving:Connect(function(leavingPlayer)
+    friendStatusCache[leavingPlayer.UserId] = nil
+    if leavingPlayer == selectedPlayer then
+        clearPlayerMarker()
+    end
+    if friendPanel.Visible then
+        task.defer(function()
+            if friendPanel.Parent and friendPanel.Visible then
+                refreshFriendList()
+            end
+        end)
+    end
+end)
+
+local arrowRenderConnection = RunService.RenderStepped:Connect(function()
+    local targetPlayer = selectedPlayer
+    if not targetPlayer or targetPlayer.Parent ~= Players then
+        markerFrame.Visible = false
+        return
+    end
+
+    local camera = workspace.CurrentCamera
+    local targetCharacter = targetPlayer.Character
+    local targetRoot = targetCharacter
+        and (targetCharacter:FindFirstChild("HumanoidRootPart")
+            or targetCharacter.PrimaryPart)
+
+    if not camera or not targetRoot or not targetRoot:IsA("BasePart") then
+        markerFrame.Visible = true
+        markerFrame.Position = UDim2.fromScale(0.5, 0.16)
+        markerArrow.Rotation = -90
+        markerInfo.Text = targetPlayer.DisplayName .. "\nWaiting for character..."
+        return
+    end
+
+    local viewport = camera.ViewportSize
+    local center = Vector2.new(viewport.X * 0.5, viewport.Y * 0.5)
+    local screenPoint, onScreen = camera:WorldToViewportPoint(targetRoot.Position)
+    local direction = Vector2.new(screenPoint.X, screenPoint.Y) - center
+
+    if screenPoint.Z < 0 then
+        direction = -direction
+    end
+    if direction.Magnitude < 0.001 then
+        direction = Vector2.new(0, -1)
+    else
+        direction = direction.Unit
+    end
+
+    local markerPosition
+    if onScreen and screenPoint.Z > 0 then
+        markerPosition = Vector2.new(
+            math.clamp(screenPoint.X, 82, viewport.X - 82),
+            math.clamp(screenPoint.Y, 56, viewport.Y - 56)
+        )
+    else
+        local halfWidth = math.max(30, center.X - 82)
+        local halfHeight = math.max(30, center.Y - 62)
+        local tx = math.abs(direction.X) > 0.001
+            and (halfWidth / math.abs(direction.X)) or math.huge
+        local ty = math.abs(direction.Y) > 0.001
+            and (halfHeight / math.abs(direction.Y)) or math.huge
+        local travel = math.min(tx, ty)
+        markerPosition = center + direction * travel
+    end
+
+    markerFrame.Position = UDim2.fromOffset(markerPosition.X, markerPosition.Y)
+    markerArrow.Rotation = math.deg(math.atan2(direction.Y, direction.X))
+
+    local distance = (targetRoot.Position - camera.CFrame.Position).Magnitude
+    markerInfo.Text = string.format(
+        "%s\n%.0f studs away",
+        targetPlayer.DisplayName,
+        distance
+    )
+    markerFrame.Visible = true
+end)
+
 --// VEHICLE DETECTION + BOOST -----------------------------------------------
 local MIN_BOOST_PERCENT = 0
 local MAX_BOOST_PERCENT = 300
@@ -806,7 +1243,7 @@ local BOOST_STEP = 10
 local boostPercent = 100
 local vehicleBoostEnabled = false
 
-local vehicleState = {
+vehicleState = {
     seatPart = nil,
     controlSeat = nil,
     model = nil,
@@ -822,6 +1259,101 @@ local vehicleState = {
 
 local vehicleStatusAccumulator = 0
 local vehicleSettingsAccumulator = 0
+
+--// LOCAL NOCLIP ------------------------------------------------------------
+local noclipEnabled = false
+local noclipAccumulator = 0
+local noclipSaved = setmetatable({}, {__mode = "k"})
+
+local function setPartNoclip(part)
+    if not part:IsA("BasePart") then
+        return
+    end
+
+    if noclipSaved[part] == nil then
+        noclipSaved[part] = part.CanCollide
+    end
+
+    if part.CanCollide then
+        part.CanCollide = false
+    end
+end
+
+local function applyNoclipToContainer(container)
+    if not container then
+        return
+    end
+
+    if container:IsA("BasePart") then
+        setPartNoclip(container)
+    end
+
+    for _, descendant in ipairs(container:GetDescendants()) do
+        if descendant:IsA("BasePart") then
+            setPartNoclip(descendant)
+        end
+    end
+end
+
+local function restoreNoclipContainer(container)
+    if not container then
+        return
+    end
+
+    for part, originalCanCollide in pairs(noclipSaved) do
+        if part and part.Parent and part:IsDescendantOf(container) then
+            pcall(function()
+                part.CanCollide = originalCanCollide
+            end)
+            noclipSaved[part] = nil
+        end
+    end
+end
+
+local function restoreAllNoclip()
+    for part, originalCanCollide in pairs(noclipSaved) do
+        if part and part.Parent then
+            pcall(function()
+                part.CanCollide = originalCanCollide
+            end)
+        end
+        noclipSaved[part] = nil
+    end
+end
+
+local function updateNoclip()
+    if not noclipEnabled then
+        return
+    end
+
+    applyNoclipToContainer(currentCharacter)
+
+    if vehicleState.isVehicle and vehicleState.model then
+        applyNoclipToContainer(vehicleState.model)
+    end
+end
+
+local function updateNoclipButton()
+    if noclipEnabled then
+        noclipButton.Text = "NOCLIP  •  ON"
+        noclipButton.TextColor3 = COLORS.green
+        noclipButton.BackgroundColor3 = Color3.fromRGB(37, 78, 67)
+    else
+        noclipButton.Text = "NOCLIP  •  OFF"
+        noclipButton.TextColor3 = COLORS.text
+        noclipButton.BackgroundColor3 = COLORS.button
+    end
+end
+
+noclipButton.Activated:Connect(function()
+    noclipEnabled = not noclipEnabled
+    if noclipEnabled then
+        updateNoclip()
+    else
+        restoreAllNoclip()
+    end
+    updateNoclipButton()
+end)
 
 local function updateBoostSliderUI()
     local ratio = boostPercent / MAX_BOOST_PERCENT
@@ -999,12 +1531,9 @@ local function setDetectedSeat(seatPart)
 
     vehicleState.controlSeat = controlSeat
 
-    local root = nil
-    if controlSeat then
+    local root = seatPart.AssemblyRootPart
+    if not root and controlSeat then
         root = controlSeat.AssemblyRootPart
-    end
-    if not root then
-        root = seatPart.AssemblyRootPart
     end
     if not root and model then
         root = model.PrimaryPart or model:FindFirstChildWhichIsA("BasePart", true)
@@ -1206,19 +1735,31 @@ local function updateVehicleBoost(deltaTime)
         return
     end
 
+    -- Do not let the speed assist fight the vehicle-flight controller.
+    if flight.active and flight.vehicleMode then
+        return
+    end
+
     local throttle = getVehicleThrottle()
-    if math.abs(throttle) < 0.01 then
-        return
-    end
-
     local directionPart = vehicleState.controlSeat or seatPart
+    local velocity = root.AssemblyLinearVelocity
     local forward = directionPart.CFrame.LookVector
-    if forward.Magnitude < 0.001 then
+
+    if math.abs(throttle) < 0.01 then
+        -- Passenger seat: when another player is driving, follow the vehicle's
+        -- actual travel direction and boost the moving assembly locally.
+        local currentMagnitude = velocity.Magnitude
+        if currentMagnitude < 1 then
+            return
+        end
+        forward = velocity.Unit
+        throttle = 1
+    elseif forward.Magnitude > 0.001 then
+        forward = forward.Unit
+    else
         return
     end
-    forward = forward.Unit
 
-    local velocity = root.AssemblyLinearVelocity
     local forwardSpeed = velocity:Dot(forward)
     local targetSpeed = vehicleState.baseSpeed * (1 + boostPercent / 100)
     local targetSignedSpeed = targetSpeed * throttle
@@ -1312,10 +1853,25 @@ end)
 
 local function refreshDetectedSeat(seatPart)
     if seatPart ~= vehicleState.seatPart then
+        local oldVehicleModel = vehicleState.model
+        local newVehicleModel = seatPart and seatPart:FindFirstAncestorOfClass("Model")
+
+        if noclipEnabled and oldVehicleModel and oldVehicleModel ~= newVehicleModel then
+            restoreNoclipContainer(oldVehicleModel)
+        end
+
+        if flight.active and flight.vehicleMode then
+            stopFlight()
+        end
+
         setDetectedSeat(seatPart)
 
         if vehicleBoostEnabled and vehicleState.isVehicle then
             applyVehicleSeatSettings()
+        end
+
+        if noclipEnabled then
+            updateNoclip()
         end
     end
 
@@ -1367,6 +1923,14 @@ local focusReleasedConnection = UserInputService.WindowFocusReleased:Connect(cle
 --// CHARACTER / VEHICLE DETECTION -------------------------------------------
 local function setCharacter(character)
     stopFlight()
+    if noclipEnabled then
+        if currentCharacter then
+            restoreNoclipContainer(currentCharacter)
+        end
+        if vehicleState and vehicleState.model then
+            restoreNoclipContainer(vehicleState.model)
+        end
+    end
 
     if seatedConnection then
         seatedConnection:Disconnect()
@@ -1401,6 +1965,14 @@ local function setCharacter(character)
 
     diedConnection = currentHumanoid.Died:Connect(function()
         stopFlight()
+        if noclipEnabled then
+            if currentCharacter then
+                restoreNoclipContainer(currentCharacter)
+            end
+            if vehicleState and vehicleState.model then
+                restoreNoclipContainer(vehicleState.model)
+            end
+        end
         restoreDetectedVehicle()
         updateVehicleStatus()
     end)
@@ -1416,6 +1988,12 @@ end)
 local characterRemovingConnection = player.CharacterRemoving:Connect(function(character)
     if character == currentCharacter then
         stopFlight()
+        if noclipEnabled then
+            restoreNoclipContainer(character)
+            if vehicleState and vehicleState.model then
+                restoreNoclipContainer(vehicleState.model)
+            end
+        end
         restoreDetectedVehicle()
 
         if seatedConnection then
@@ -1458,6 +2036,16 @@ local vehicleMonitorConnection = RunService.Heartbeat:Connect(function(deltaTime
         end
     end
 
+    if noclipEnabled then
+        noclipAccumulator += deltaTime
+        if noclipAccumulator >= 0.2 then
+            noclipAccumulator = 0
+            updateNoclip()
+        end
+    else
+        noclipAccumulator = 0
+    end
+
     if vehicleBoostEnabled and vehicleState.isVehicle then
         vehicleSettingsAccumulator += deltaTime
         if vehicleSettingsAccumulator >= 0.35 then
@@ -1487,6 +2075,22 @@ local function cleanup(fromGui)
 
     stopFlight()
     restoreDetectedVehicle()
+    restoreAllNoclip()
+    clearPlayerMarker()
+    friendPanel.Visible = false
+
+    if arrowRenderConnection then
+        arrowRenderConnection:Disconnect()
+        arrowRenderConnection = nil
+    end
+    if playerAddedConnection then
+        playerAddedConnection:Disconnect()
+        playerAddedConnection = nil
+    end
+    if playerRemovingConnection then
+        playerRemovingConnection:Disconnect()
+        playerRemovingConnection = nil
+    end
 
     if vehicleMonitorConnection then
         vehicleMonitorConnection:Disconnect()
@@ -1542,4 +2146,7 @@ end)
 
 updateSpeedLabel()
 updateFlyButton()
+updateVehicleButton()
+updateNoclipButton()
 updateVehicleStatus()
+refreshFriendList()
