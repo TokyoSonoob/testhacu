@@ -1,5 +1,5 @@
 --[[
-    ARCEUS FLY - V3 LOCAL MONSTER GUARD
+    ARCEUS FLY - V3 MONSTER SCANNER + VEHICLE BOOST
 
     Install this single LocalScript in:
       StarterPlayer > StarterPlayerScripts
@@ -11,16 +11,20 @@
       + / -         : Change flight speed
       FLY button    : Toggle flight
       INVISIBLE     : Hide your character on THIS CLIENT only
-      MONSTER GUARD : Detect named/tagged Monster or Zombie models within 3m
+      MONSTER SCAN  : List named/tagged Monster or Zombie models within 50m
+      VEHICLE BOOST : Local VehicleSeat MaxSpeed / Torque boost (1.5x)
       Header button : Collapse / expand the GUI
 
     Local-only limitations:
-      - Monster detection, highlights and warnings are visible only to you.
-      - This script cannot stop a server-controlled Monster AI or prevent
+      - Monster scan, names, distances and highlights are visible only to you.
+      - This script cannot stop server-controlled Monster AI or prevent
         server-authoritative damage/death.
+      - Vehicle boost is conditional: it works only where the client can
+        locally influence a standard VehicleSeat-based vehicle. Server-owned
+        or custom vehicle controllers may ignore local property changes.
       - Monster identification uses names, attributes, CollectionService tags
         and ancestor folder names. Edit MONSTER_NAME_KEYWORDS below if needed.
-      - 3 metres is treated as approximately 10.7 Roblox studs.
+      - 1 metre is approximated as 0.28 Roblox studs.
 ]]
 
 local Players = game:GetService("Players")
@@ -69,8 +73,8 @@ frame.Name = "MainFrame"
 frame.Active = true
 frame.BackgroundColor3 = COLORS.panel
 frame.BorderSizePixel = 0
-frame.Position = UDim2.new(0.08, 0, 0.36, 0)
-frame.Size = UDim2.fromOffset(306, 280)
+frame.Position = UDim2.new(0.08, 0, 0.12, 0)
+frame.Size = UDim2.fromOffset(306, 485)
 frame.ClipsDescendants = true
 frame.Parent = gui
 
@@ -114,7 +118,7 @@ subtitle.BackgroundTransparency = 1
 subtitle.Position = UDim2.fromOffset(15, 24)
 subtitle.Size = UDim2.fromOffset(170, 13)
 subtitle.Font = Enum.Font.GothamMedium
-subtitle.Text = "FLIGHT  /  LOCAL MONSTER GUARD"
+subtitle.Text = "FLIGHT  /  MONSTER SCAN  /  VEHICLE"
 subtitle.TextColor3 = COLORS.muted
 subtitle.TextSize = 8
 subtitle.TextXAlignment = Enum.TextXAlignment.Left
@@ -235,7 +239,7 @@ speedUnit.TextSize = 9
 speedUnit.Parent = body
 
 local monsterButton = makeButton(
-    "MonsterGuardToggle", "MONSTER GUARD  •  ON",
+    "MonsterGuardToggle", "MONSTER SCANNER  •  ON",
     UDim2.fromOffset(13, 115), UDim2.fromOffset(280, 34), COLORS.button
 )
 
@@ -244,9 +248,9 @@ monsterStatus.Name = "MonsterStatus"
 monsterStatus.BackgroundColor3 = COLORS.panelInner
 monsterStatus.BorderSizePixel = 0
 monsterStatus.Position = UDim2.fromOffset(13, 157)
-monsterStatus.Size = UDim2.fromOffset(280, 36)
+monsterStatus.Size = UDim2.fromOffset(280, 34)
 monsterStatus.Font = Enum.Font.GothamBold
-monsterStatus.Text = "SCANNING FOR MONSTERS WITHIN 3M"
+monsterStatus.Text = "SCANNING FOR MONSTERS WITHIN 50M"
 monsterStatus.TextColor3 = COLORS.muted
 monsterStatus.TextSize = 9
 monsterStatus.TextWrapped = true
@@ -254,14 +258,84 @@ monsterStatus.Parent = body
 addCorner(monsterStatus, 8)
 
 
+local vehicleButton = makeButton(
+    "VehicleBoostToggle", "VEHICLE BOOST  •  OFF",
+    UDim2.fromOffset(13, 201), UDim2.fromOffset(280, 34), COLORS.button
+)
+
+local vehicleStatus = Instance.new("TextLabel")
+vehicleStatus.Name = "VehicleStatus"
+vehicleStatus.BackgroundColor3 = COLORS.panelInner
+vehicleStatus.BorderSizePixel = 0
+vehicleStatus.Position = UDim2.fromOffset(13, 241)
+vehicleStatus.Size = UDim2.fromOffset(280, 29)
+vehicleStatus.Font = Enum.Font.GothamMedium
+vehicleStatus.Text = "LOCAL VEHICLESEAT BOOST  •  1.5X WHEN ENABLED"
+vehicleStatus.TextColor3 = COLORS.muted
+vehicleStatus.TextSize = 9
+vehicleStatus.TextWrapped = true
+vehicleStatus.Parent = body
+addCorner(vehicleStatus, 8)
+
+local monsterListTitle = Instance.new("TextLabel")
+monsterListTitle.Name = "MonsterListTitle"
+monsterListTitle.BackgroundTransparency = 1
+monsterListTitle.Position = UDim2.fromOffset(14, 277)
+monsterListTitle.Size = UDim2.fromOffset(280, 17)
+monsterListTitle.Font = Enum.Font.GothamBold
+monsterListTitle.Text = "MONSTERS IN RANGE  •  50M"
+monsterListTitle.TextColor3 = COLORS.text
+monsterListTitle.TextSize = 9
+monsterListTitle.TextXAlignment = Enum.TextXAlignment.Left
+monsterListTitle.Parent = body
+
+local monsterList = Instance.new("ScrollingFrame")
+monsterList.Name = "MonsterList"
+monsterList.Position = UDim2.fromOffset(13, 297)
+monsterList.Size = UDim2.fromOffset(280, 119)
+monsterList.BackgroundColor3 = COLORS.panelInner
+monsterList.BorderSizePixel = 0
+monsterList.ScrollBarThickness = 4
+monsterList.ScrollBarImageColor3 = COLORS.purple
+monsterList.ScrollingDirection = Enum.ScrollingDirection.Y
+monsterList.CanvasSize = UDim2.new(0, 0, 0, 0)
+monsterList.AutomaticCanvasSize = Enum.AutomaticSize.None
+monsterList.ClipsDescendants = true
+monsterList.Parent = body
+addCorner(monsterList, 8)
+
+local monsterListLayout = Instance.new("UIListLayout")
+monsterListLayout.Name = "ListLayout"
+monsterListLayout.Padding = UDim.new(0, 4)
+monsterListLayout.SortOrder = Enum.SortOrder.LayoutOrder
+monsterListLayout.Parent = monsterList
+
+local monsterEmptyLabel = Instance.new("TextLabel")
+monsterEmptyLabel.Name = "EmptyMessage"
+monsterEmptyLabel.LayoutOrder = -1
+monsterEmptyLabel.BackgroundTransparency = 1
+monsterEmptyLabel.Position = UDim2.fromOffset(8, 0)
+monsterEmptyLabel.Size = UDim2.new(1, -16, 0, 34)
+monsterEmptyLabel.Font = Enum.Font.GothamMedium
+monsterEmptyLabel.Text = "No Monster detected within 50m"
+monsterEmptyLabel.TextColor3 = COLORS.muted
+monsterEmptyLabel.TextSize = 9
+monsterEmptyLabel.Parent = monsterList
+
+monsterListLayout:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(function()
+    monsterList.CanvasSize = UDim2.new(
+        0, 0, 0, monsterListLayout.AbsoluteContentSize.Y + 6
+    )
+end)
+
 local hint = Instance.new("TextLabel")
 hint.Name = "Hint"
 hint.BackgroundColor3 = COLORS.panelInner
 hint.BorderSizePixel = 0
-hint.Position = UDim2.fromOffset(13, 203)
+hint.Position = UDim2.fromOffset(13, 419)
 hint.Size = UDim2.fromOffset(280, 20)
 hint.Font = Enum.Font.GothamMedium
-hint.Text = "WASD MOVE  •  SPACE UP  •  CTRL DOWN"
+hint.Text = "WASD MOVE  •  SPACE UP  •  CTRL DOWN  •  + / - SPEED"
 hint.TextColor3 = COLORS.muted
 hint.TextSize = 8
 hint.Parent = body
@@ -274,7 +348,7 @@ end
 
 --// COLLAPSE / EXPAND --------------------------------------------------------
 local expanded = true
-local expandedSize = UDim2.fromOffset(306, 280)
+local expandedSize = UDim2.fromOffset(306, 485)
 local collapsedSize = UDim2.fromOffset(306, 43)
 local collapseTween
 
@@ -640,6 +714,127 @@ local function toggleFlight()
     end
 end
 
+--// LOCAL VEHICLE SPEED BOOST -----------------------------------------------
+local VEHICLE_BOOST_MULTIPLIER = 1.5
+
+local vehicleBoostEnabled = false
+local vehicleBoostSeat = nil
+local vehicleOriginalValues = nil
+local vehicleMonitorAccumulator = 0
+local vehicleMonitorConnection = nil
+
+local function restoreVehicleBoost()
+    local seat = vehicleBoostSeat
+    local saved = vehicleOriginalValues
+
+    vehicleBoostSeat = nil
+    vehicleOriginalValues = nil
+
+    if seat and seat.Parent and saved then
+        pcall(function()
+            seat.MaxSpeed = saved.MaxSpeed
+            seat.Torque = saved.Torque
+            seat.TurnSpeed = saved.TurnSpeed
+        end)
+    end
+end
+
+local function updateVehicleButton()
+    if vehicleBoostEnabled then
+        vehicleButton.Text = "VEHICLE BOOST  •  ON"
+        vehicleButton.TextColor3 = COLORS.green
+        vehicleButton.BackgroundColor3 = Color3.fromRGB(37, 78, 67)
+    else
+        vehicleButton.Text = "VEHICLE BOOST  •  OFF"
+        vehicleButton.TextColor3 = COLORS.text
+        vehicleButton.BackgroundColor3 = COLORS.button
+    end
+end
+
+local function updateVehicleBoost()
+    if not vehicleBoostEnabled then
+        restoreVehicleBoost()
+        vehicleStatus.Text = "BOOST OFF  •  ORIGINAL VEHICLE SETTINGS RESTORED"
+        vehicleStatus.TextColor3 = COLORS.muted
+        return
+    end
+
+    local seat = currentHumanoid and currentHumanoid.SeatPart
+    if not seat then
+        restoreVehicleBoost()
+        vehicleStatus.Text = "SIT IN A VEHICLE TO ENABLE BOOST"
+        vehicleStatus.TextColor3 = COLORS.muted
+        return
+    end
+
+    if not seat:IsA("VehicleSeat") then
+        restoreVehicleBoost()
+        vehicleStatus.Text = "THIS SEAT IS NOT A STANDARD VEHICLESEAT"
+        vehicleStatus.TextColor3 = COLORS.red
+        return
+    end
+
+    if vehicleBoostSeat ~= seat then
+        restoreVehicleBoost()
+
+        local ok, values = pcall(function()
+            return {
+                MaxSpeed = seat.MaxSpeed,
+                Torque = seat.Torque,
+                TurnSpeed = seat.TurnSpeed,
+            }
+        end)
+
+        if not ok or not values then
+            vehicleStatus.Text = "VEHICLE SETTINGS CANNOT BE READ"
+            vehicleStatus.TextColor3 = COLORS.red
+            return
+        end
+
+        vehicleBoostSeat = seat
+        vehicleOriginalValues = values
+
+        local applied = pcall(function()
+            seat.MaxSpeed = math.max(1, values.MaxSpeed * VEHICLE_BOOST_MULTIPLIER)
+            seat.Torque = math.max(1, values.Torque * VEHICLE_BOOST_MULTIPLIER)
+            seat.TurnSpeed = math.max(1, values.TurnSpeed * 1.15)
+        end)
+
+        if not applied then
+            restoreVehicleBoost()
+            vehicleStatus.Text = "THIS VEHICLE DOES NOT ALLOW LOCAL BOOST"
+            vehicleStatus.TextColor3 = COLORS.red
+            return
+        end
+    end
+
+    local boostedMaxSpeed = vehicleOriginalValues.MaxSpeed * VEHICLE_BOOST_MULTIPLIER
+    vehicleStatus.Text = string.format(
+        "BOOST ACTIVE  •  %.1fX  •  MAX SPEED %.0f",
+        VEHICLE_BOOST_MULTIPLIER,
+        boostedMaxSpeed
+    )
+    vehicleStatus.TextColor3 = COLORS.green
+end
+
+vehicleButton.Activated:Connect(function()
+    vehicleBoostEnabled = not vehicleBoostEnabled
+    updateVehicleButton()
+    updateVehicleBoost()
+end)
+
+vehicleMonitorConnection = RunService.Heartbeat:Connect(function(deltaTime)
+    if not vehicleBoostEnabled then
+        return
+    end
+
+    vehicleMonitorAccumulator += deltaTime
+    if vehicleMonitorAccumulator >= 0.35 then
+        vehicleMonitorAccumulator = 0
+        updateVehicleBoost()
+    end
+end)
+
 --// LOCAL-ONLY INVISIBILITY --------------------------------------------------
 -- LocalTransparencyModifier is client-side. Other players will still see
 -- this character normally; this button does not claim server-side invisibility.
@@ -778,9 +973,9 @@ local MONSTER_STRING_ATTRIBUTES = {
 }
 
 local METERS_PER_STUD = 0.28
-local MONSTER_RANGE_METERS = 3
+local MONSTER_RANGE_METERS = 50
 local MONSTER_RANGE_STUDS = MONSTER_RANGE_METERS / METERS_PER_STUD
-local MONSTER_SCAN_INTERVAL = 0.4
+local MONSTER_SCAN_INTERVAL = 0.75
 
 local monsterGuardEnabled = true
 local trackedMonsters = {}
@@ -849,6 +1044,133 @@ local function isMonsterModel(model)
     end
 
     return false
+end
+
+local monsterCandidates = {}
+local monsterRows = {}
+
+local function registerMonsterCandidate(instance)
+    if instance and instance:IsA("Model") and isMonsterModel(instance) then
+        monsterCandidates[instance] = true
+    end
+end
+
+-- One initial discovery pass. Later scans use this registry instead of
+-- repeatedly traversing the entire Workspace.
+for _, instance in ipairs(workspace:GetDescendants()) do
+    if instance:IsA("Model") then
+        registerMonsterCandidate(instance)
+    end
+end
+
+local monsterCandidateAddedConnection = workspace.DescendantAdded:Connect(function(instance)
+    if instance:IsA("Model") then
+        task.defer(registerMonsterCandidate, instance)
+    end
+end)
+
+local monsterCandidateRemovingConnection = workspace.DescendantRemoving:Connect(function(instance)
+    if instance:IsA("Model") then
+        monsterCandidates[instance] = nil
+    end
+end)
+
+-- Include models which were tagged after the initial discovery pass.
+local function refreshTaggedMonsterCandidates()
+    for _, tag in ipairs(MONSTER_TAGS) do
+        for _, instance in ipairs(CollectionService:GetTagged(tag)) do
+            registerMonsterCandidate(instance)
+        end
+    end
+end
+
+local function removeMonsterRow(model)
+    local row = monsterRows[model]
+    if row then
+        row:Destroy()
+        monsterRows[model] = nil
+    end
+end
+
+local function createMonsterRow(model)
+    local row = Instance.new("Frame")
+    row.Name = "MonsterRow"
+    row.Size = UDim2.new(1, -8, 0, 24)
+    row.BackgroundColor3 = COLORS.button
+    row.BorderSizePixel = 0
+    row.LayoutOrder = 0
+    row.Parent = monsterList
+    addCorner(row, 6)
+
+    local nameLabel = Instance.new("TextLabel")
+    nameLabel.Name = "MonsterName"
+    nameLabel.BackgroundTransparency = 1
+    nameLabel.Position = UDim2.fromOffset(8, 0)
+    nameLabel.Size = UDim2.new(1, -86, 1, 0)
+    nameLabel.Font = Enum.Font.GothamMedium
+    nameLabel.Text = model.Name
+    nameLabel.TextColor3 = COLORS.text
+    nameLabel.TextSize = 9
+    nameLabel.TextXAlignment = Enum.TextXAlignment.Left
+    nameLabel.TextTruncate = Enum.TextTruncate.AtEnd
+    nameLabel.Parent = row
+
+    local distanceLabel = Instance.new("TextLabel")
+    distanceLabel.Name = "Distance"
+    distanceLabel.BackgroundTransparency = 1
+    distanceLabel.AnchorPoint = Vector2.new(1, 0)
+    distanceLabel.Position = UDim2.new(1, -8, 0, 0)
+    distanceLabel.Size = UDim2.fromOffset(70, 24)
+    distanceLabel.Font = Enum.Font.GothamBold
+    distanceLabel.Text = "-- m"
+    distanceLabel.TextColor3 = COLORS.green
+    distanceLabel.TextSize = 9
+    distanceLabel.TextXAlignment = Enum.TextXAlignment.Right
+    distanceLabel.Parent = row
+
+    local entry = {
+        row = row,
+        nameLabel = nameLabel,
+        distanceLabel = distanceLabel,
+    }
+    monsterRows[model] = entry
+    return entry
+end
+
+local function updateMonsterRows(results)
+    local seen = {}
+
+    for index, item in ipairs(results) do
+        local model = item.model
+        seen[model] = true
+
+        local entry = monsterRows[model]
+        if not entry or not entry.row.Parent then
+            removeMonsterRow(model)
+            entry = createMonsterRow(model)
+        end
+
+        entry.row.LayoutOrder = index
+        entry.nameLabel.Text = model.Name
+        entry.distanceLabel.Text = string.format("%.1f m", item.distanceMeters)
+        entry.distanceLabel.TextColor3 =
+            item.distanceMeters <= 3 and COLORS.red or COLORS.green
+    end
+
+    for model in pairs(monsterRows) do
+        if not seen[model] then
+            removeMonsterRow(model)
+        end
+    end
+
+    monsterEmptyLabel.Visible = (#results == 0)
+    monsterList.CanvasPosition = Vector2.new(
+        monsterList.CanvasPosition.X,
+        math.min(
+            monsterList.CanvasPosition.Y,
+            math.max(0, monsterList.CanvasSize.Y.Offset - monsterList.AbsoluteSize.Y)
+        )
+    )
 end
 
 local function getMonsterRoot(model)
@@ -944,7 +1266,7 @@ end
 
 local function updateMonsterStatus(nearbyCount, nearestMeters)
     if not monsterGuardEnabled then
-        monsterStatus.Text = "MONSTER GUARD OFF"
+        monsterStatus.Text = "MONSTER SCANNER OFF"
         monsterStatus.TextColor3 = COLORS.muted
         monsterStatus.BackgroundColor3 = COLORS.panelInner
         return
@@ -952,14 +1274,14 @@ local function updateMonsterStatus(nearbyCount, nearestMeters)
 
     if nearbyCount > 0 then
         monsterStatus.Text = string.format(
-            "WARNING  •  %d NEARBY  •  CLOSEST %.1fm",
+            "%d MONSTER(S) IN 50M  •  CLOSEST %.1fm",
             nearbyCount,
             nearestMeters or 0
         )
         monsterStatus.TextColor3 = Color3.fromRGB(255, 190, 195)
         monsterStatus.BackgroundColor3 = Color3.fromRGB(66, 27, 39)
     else
-        monsterStatus.Text = "SAFE  •  NO MONSTER WITHIN 3.0m"
+        monsterStatus.Text = "SAFE  •  NO MONSTER WITHIN 50M"
         monsterStatus.TextColor3 = COLORS.green
         monsterStatus.BackgroundColor3 = COLORS.panelInner
     end
@@ -967,11 +1289,11 @@ end
 
 local function updateMonsterButton()
     if monsterGuardEnabled then
-        monsterButton.Text = "MONSTER GUARD  •  ON"
+        monsterButton.Text = "MONSTER SCANNER  •  ON"
         monsterButton.TextColor3 = COLORS.green
         monsterButton.BackgroundColor3 = Color3.fromRGB(37, 78, 67)
     else
-        monsterButton.Text = "MONSTER GUARD  •  OFF"
+        monsterButton.Text = "MONSTER SCANNER  •  OFF"
         monsterButton.TextColor3 = COLORS.text
         monsterButton.BackgroundColor3 = COLORS.button
     end
@@ -980,54 +1302,79 @@ end
 local function scanMonsters()
     if not monsterGuardEnabled then
         clearMonsterVisuals()
+        updateMonsterRows({})
         updateMonsterStatus(0, nil)
         return
     end
 
     if not currentRoot or not currentRoot.Parent then
         clearMonsterVisuals()
+        updateMonsterRows({})
         monsterStatus.Text = "WAITING FOR YOUR CHARACTER"
         monsterStatus.TextColor3 = COLORS.muted
         return
     end
 
+    refreshTaggedMonsterCandidates()
+
     local seen = {}
-    local nearbyCount = 0
+    local results = {}
     local nearestMeters = nil
 
-    for _, instance in ipairs(workspace:GetDescendants()) do
-        if instance:IsA("Model") and isMonsterModel(instance) then
-            local humanoid = instance:FindFirstChildWhichIsA("Humanoid", true)
-            local root = getMonsterRoot(instance)
+    for model in pairs(monsterCandidates) do
+        if not model.Parent or not isMonsterModel(model) then
+            monsterCandidates[model] = nil
+        else
+            local humanoid = model:FindFirstChildWhichIsA("Humanoid", true)
+            local root = getMonsterRoot(model)
 
             if root and root.Parent and (not humanoid or humanoid.Health > 0) then
                 local distanceStuds = (root.Position - currentRoot.Position).Magnitude
 
                 if distanceStuds <= MONSTER_RANGE_STUDS then
                     local distanceMeters = distanceStuds * METERS_PER_STUD
-                    seen[instance] = true
-                    nearbyCount += 1
+                    seen[model] = true
+
+                    table.insert(results, {
+                        model = model,
+                        root = root,
+                        distanceMeters = distanceMeters,
+                    })
 
                     if not nearestMeters or distanceMeters < nearestMeters then
                         nearestMeters = distanceMeters
                     end
-
-                    local entry = trackedMonsters[instance]
-                    if not entry or not entry.highlight or not entry.highlight.Parent
-                        or not entry.billboard or not entry.billboard.Parent then
-                        removeMonsterVisuals(instance)
-                        entry = createMonsterVisuals(instance, root)
-                    end
-
-                    entry.root = root
-                    entry.billboard.Adornee = root
-                    entry.label.Text = string.format(
-                        "%s  •  %.1fm",
-                        string.sub(instance.Name, 1, 16),
-                        distanceMeters
-                    )
                 end
             end
+        end
+    end
+
+    table.sort(results, function(a, b)
+        return a.distanceMeters < b.distanceMeters
+    end)
+
+    -- Keep world highlights/overhead labels for the nearest 40 models to
+    -- avoid excessive local visual instances in crowded areas.
+    local MAX_MONSTER_VISUALS = 40
+    for index, item in ipairs(results) do
+        local model = item.model
+        if index <= MAX_MONSTER_VISUALS then
+            local entry = trackedMonsters[model]
+            if not entry or not entry.highlight or not entry.highlight.Parent
+                or not entry.billboard or not entry.billboard.Parent then
+                removeMonsterVisuals(model)
+                entry = createMonsterVisuals(model, item.root)
+            end
+
+            entry.root = item.root
+            entry.billboard.Adornee = item.root
+            entry.label.Text = string.format(
+                "%s  •  %.1fm",
+                string.sub(model.Name, 1, 16),
+                item.distanceMeters
+            )
+        else
+            removeMonsterVisuals(model)
         end
     end
 
@@ -1037,7 +1384,8 @@ local function scanMonsters()
         end
     end
 
-    updateMonsterStatus(nearbyCount, nearestMeters)
+    updateMonsterRows(results)
+    updateMonsterStatus(#results, nearestMeters)
 end
 
 monsterButton.Activated:Connect(function()
@@ -1048,6 +1396,7 @@ monsterButton.Activated:Connect(function()
         scanMonsters()
     else
         clearMonsterVisuals()
+        updateMonsterRows({})
         updateMonsterStatus(0, nil)
     end
 end)
@@ -1077,6 +1426,7 @@ end)
 
 flyButton.Activated:Connect(toggleFlight)
 updateMonsterButton()
+updateVehicleButton()
 scanMonsters()
 
 --// KEYBOARD INPUT -----------------------------------------------------------
@@ -1102,6 +1452,7 @@ local focusReleasedConnection = UserInputService.WindowFocusReleased:Connect(cle
 local function setCharacter(character)
     stopFlight()
     restoreLocalVisibility()
+    restoreVehicleBoost()
 
     if diedConnection then
         diedConnection:Disconnect()
@@ -1137,6 +1488,7 @@ local characterRemovingConnection = player.CharacterRemoving:Connect(function(ch
     if character == currentCharacter then
         stopFlight()
         restoreLocalVisibility()
+        restoreVehicleBoost()
         if diedConnection then
             diedConnection:Disconnect()
             diedConnection = nil
@@ -1169,7 +1521,24 @@ local function cleanup(fromGui)
 
     stopFlight()
     restoreLocalVisibility()
+    restoreVehicleBoost()
     clearMonsterVisuals()
+    updateMonsterRows({})
+
+    if vehicleMonitorConnection then
+        vehicleMonitorConnection:Disconnect()
+        vehicleMonitorConnection = nil
+    end
+
+    if monsterCandidateAddedConnection then
+        monsterCandidateAddedConnection:Disconnect()
+        monsterCandidateAddedConnection = nil
+    end
+
+    if monsterCandidateRemovingConnection then
+        monsterCandidateRemovingConnection:Disconnect()
+        monsterCandidateRemovingConnection = nil
+    end
 
     if monsterScanConnection then
         monsterScanConnection:Disconnect()
