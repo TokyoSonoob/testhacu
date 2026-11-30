@@ -1,38 +1,36 @@
 --[[
-    ARCEUS FLY - V3 ENTITY HITBOX + VEHICLE BOOST
+    ARCEUS FLY V3 - FLY + VEHICLE BOOST V4
+    Single LocalScript. The interface contains only Fly and Vehicle Boost.
 
-    Install this single LocalScript in:
-      StarterPlayer > StarterPlayerScripts
+    Install in StarterPlayer > StarterPlayerScripts.
 
-    Controls:
-      W / A / S / D : Fly horizontally relative to camera direction
-      Space         : Ascend
-      LeftControl   : Descend
-      + / -         : Change flight speed
-      FLY button    : Toggle flight
-      INVISIBLE     : Hide your character on THIS CLIENT only
-      ENTITY SCAN   : Detect NPC/Entity models within 50m, show full names,
-                      distances, bounding hitboxes and a sorted list
-      VEHICLE BOOST : VehicleSeat settings + local assembly velocity assist
-      Header button : Collapse / expand the GUI
+    Fly:
+      W/A/S/D = horizontal movement relative to camera
+      Space = ascend
+      LeftControl = descend
+      +/- buttons = flight speed level
 
-    Local-only limitations:
-      - Entity boxes, names and distances are visible only to you.
-      - Any non-player Model containing a Humanoid is detected, even when its
-        name is custom. Tagged, attributed, AnimationController-based, or
-        models inside common NPC/Entity folders are also recognized.
-      - This cannot stop server-controlled AI or prevent server-authoritative
-        damage/death.
-      - Vehicle boost needs a standard VehicleSeat and client-owned vehicle
-        physics. Server-owned or custom vehicle controllers may override it.
-      - 1 metre is approximated as 0.28 Roblox studs.
+    Vehicle Boost:
+      - Detects Humanoid.SeatPart and Humanoid.Seated state continuously.
+      - Shows the detected vehicle/seat name even while Boost is OFF.
+      - Boost slider: 0% to 300% EXTRA speed (100% = 2x the base target).
+      - Standard VehicleSeat: adjusts MaxSpeed/Torque where locally writable.
+      - Client-simulated assembly: adds a smooth forward/reverse velocity assist.
+      - Generic custom vehicle seats: attempts velocity assist when a vehicle-like
+        model is detected and a valid unanchored assembly root is available.
+      - Restores changed VehicleSeat properties on disable, dismount or respawn.
+
+    LocalScript limitation:
+      A LocalScript cannot force a server-owned vehicle or override a server
+      vehicle controller that continuously resets its speed/physics. In those
+      games the detection and percentage UI still work, but the server may
+      reject or correct the local boost.
 ]]
 
 local Players = game:GetService("Players")
 local UserInputService = game:GetService("UserInputService")
 local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
-local CollectionService = game:GetService("CollectionService")
 
 local player = Players.LocalPlayer
 if not player then
@@ -41,7 +39,6 @@ end
 
 local playerGui = player:WaitForChild("PlayerGui")
 
--- Remove an older copy before creating the new interface.
 local previousGui = playerGui:FindFirstChild("ArceusFlyGui")
 if previousGui then
     previousGui:Destroy()
@@ -61,6 +58,7 @@ local COLORS = {
     button = Color3.fromRGB(38, 37, 57),
 }
 
+--// GUI ----------------------------------------------------------------------
 local gui = Instance.new("ScreenGui")
 gui.Name = "ArceusFlyGui"
 gui.ResetOnSpawn = false
@@ -74,8 +72,8 @@ frame.Name = "MainFrame"
 frame.Active = true
 frame.BackgroundColor3 = COLORS.panel
 frame.BorderSizePixel = 0
-frame.Position = UDim2.new(0.08, 0, 0.12, 0)
-frame.Size = UDim2.fromOffset(306, 485)
+frame.Position = UDim2.new(0.08, 0, 0.30, 0)
+frame.Size = UDim2.fromOffset(306, 335)
 frame.ClipsDescendants = true
 frame.Parent = gui
 
@@ -105,7 +103,7 @@ local title = Instance.new("TextLabel")
 title.Name = "Title"
 title.BackgroundTransparency = 1
 title.Position = UDim2.fromOffset(14, 5)
-title.Size = UDim2.fromOffset(160, 19)
+title.Size = UDim2.fromOffset(180, 19)
 title.Font = Enum.Font.GothamBold
 title.Text = "ARCEUS FLY"
 title.TextColor3 = COLORS.text
@@ -117,9 +115,9 @@ local subtitle = Instance.new("TextLabel")
 subtitle.Name = "Subtitle"
 subtitle.BackgroundTransparency = 1
 subtitle.Position = UDim2.fromOffset(15, 24)
-subtitle.Size = UDim2.fromOffset(170, 13)
+subtitle.Size = UDim2.fromOffset(210, 13)
 subtitle.Font = Enum.Font.GothamMedium
-subtitle.Text = "FLIGHT  /  ENTITY HITBOX  /  VEHICLE"
+subtitle.Text = "FLIGHT  /  VEHICLE BOOST"
 subtitle.TextColor3 = COLORS.muted
 subtitle.TextSize = 8
 subtitle.TextXAlignment = Enum.TextXAlignment.Left
@@ -137,6 +135,7 @@ collapseButton.TextColor3 = COLORS.text
 collapseButton.TextSize = 18
 collapseButton.AutoButtonColor = true
 collapseButton.Parent = topBar
+
 local collapseCorner = Instance.new("UICorner")
 collapseCorner.CornerRadius = UDim.new(0, 8)
 collapseCorner.Parent = collapseButton
@@ -184,35 +183,37 @@ local function makeButton(name, text, position, size, background)
 end
 
 local flyButton = makeButton(
-    "FlyToggle", "✦  FLY OFF",
-    UDim2.fromOffset(13, 12), UDim2.fromOffset(135, 43), COLORS.button
-)
-
-local invisibleButton = makeButton(
-    "InvisibleToggle", "◉  INVISIBLE OFF",
-    UDim2.fromOffset(158, 12), UDim2.fromOffset(135, 43), COLORS.button
+    "FlyToggle",
+    "✦  FLY OFF",
+    UDim2.fromOffset(13, 12),
+    UDim2.fromOffset(280, 42),
+    COLORS.button
 )
 
 local speedCaption = Instance.new("TextLabel")
 speedCaption.Name = "SpeedCaption"
 speedCaption.BackgroundTransparency = 1
-speedCaption.Position = UDim2.fromOffset(15, 72)
-speedCaption.Size = UDim2.fromOffset(62, 34)
+speedCaption.Position = UDim2.fromOffset(15, 64)
+speedCaption.Size = UDim2.fromOffset(62, 36)
 speedCaption.Font = Enum.Font.GothamBold
-speedCaption.Text = "SPEED"
+speedCaption.Text = "FLY SPEED"
 speedCaption.TextColor3 = COLORS.muted
-speedCaption.TextSize = 10
+speedCaption.TextSize = 9
 speedCaption.TextXAlignment = Enum.TextXAlignment.Left
 speedCaption.Parent = body
 
 local minusButton = makeButton(
-    "Minus", "−", UDim2.fromOffset(81, 68), UDim2.fromOffset(39, 38), COLORS.button
+    "Minus",
+    "−",
+    UDim2.fromOffset(81, 62),
+    UDim2.fromOffset(39, 38),
+    COLORS.button
 )
 minusButton.TextSize = 20
 
 local speedLabel = Instance.new("TextLabel")
 speedLabel.Name = "Speed"
-speedLabel.Position = UDim2.fromOffset(128, 68)
+speedLabel.Position = UDim2.fromOffset(128, 62)
 speedLabel.Size = UDim2.fromOffset(49, 38)
 speedLabel.BackgroundColor3 = COLORS.panelInner
 speedLabel.BorderSizePixel = 0
@@ -225,13 +226,17 @@ addCorner(speedLabel, 9)
 addStroke(speedLabel, COLORS.purple, 0.55)
 
 local plusButton = makeButton(
-    "Plus", "+", UDim2.fromOffset(185, 68), UDim2.fromOffset(39, 38), COLORS.button
+    "Plus",
+    "+",
+    UDim2.fromOffset(185, 62),
+    UDim2.fromOffset(39, 38),
+    COLORS.button
 )
 plusButton.TextSize = 20
 
 local speedUnit = Instance.new("TextLabel")
 speedUnit.BackgroundTransparency = 1
-speedUnit.Position = UDim2.fromOffset(232, 68)
+speedUnit.Position = UDim2.fromOffset(232, 62)
 speedUnit.Size = UDim2.fromOffset(58, 38)
 speedUnit.Font = Enum.Font.GothamMedium
 speedUnit.Text = "LEVEL"
@@ -239,122 +244,134 @@ speedUnit.TextColor3 = COLORS.muted
 speedUnit.TextSize = 9
 speedUnit.Parent = body
 
-local monsterButton = makeButton(
-    "MonsterGuardToggle", "ENTITY SCANNER  •  ON",
-    UDim2.fromOffset(13, 115), UDim2.fromOffset(280, 34), COLORS.button
-)
+local separator = Instance.new("Frame")
+separator.Name = "Separator"
+separator.Position = UDim2.fromOffset(13, 108)
+separator.Size = UDim2.fromOffset(280, 1)
+separator.BackgroundColor3 = COLORS.purpleDark
+separator.BackgroundTransparency = 0.35
+separator.BorderSizePixel = 0
+separator.Parent = body
 
-local monsterStatus = Instance.new("TextLabel")
-monsterStatus.Name = "MonsterStatus"
-monsterStatus.BackgroundColor3 = COLORS.panelInner
-monsterStatus.BorderSizePixel = 0
-monsterStatus.Position = UDim2.fromOffset(13, 157)
-monsterStatus.Size = UDim2.fromOffset(280, 34)
-monsterStatus.Font = Enum.Font.GothamBold
-monsterStatus.Text = "SCANNING NPC / ENTITY MODELS WITHIN 50M"
-monsterStatus.TextColor3 = COLORS.muted
-monsterStatus.TextSize = 9
-monsterStatus.TextWrapped = true
-monsterStatus.Parent = body
-addCorner(monsterStatus, 8)
-
-
-local vehicleButton = makeButton(
-    "VehicleBoostToggle", "VEHICLE BOOST  •  OFF",
-    UDim2.fromOffset(13, 201), UDim2.fromOffset(280, 34), COLORS.button
-)
+local vehicleTitle = Instance.new("TextLabel")
+vehicleTitle.Name = "VehicleTitle"
+vehicleTitle.BackgroundTransparency = 1
+vehicleTitle.Position = UDim2.fromOffset(15, 116)
+vehicleTitle.Size = UDim2.fromOffset(276, 17)
+vehicleTitle.Font = Enum.Font.GothamBold
+vehicleTitle.Text = "VEHICLE BOOST"
+vehicleTitle.TextColor3 = COLORS.text
+vehicleTitle.TextSize = 10
+vehicleTitle.TextXAlignment = Enum.TextXAlignment.Left
+vehicleTitle.Parent = body
 
 local vehicleStatus = Instance.new("TextLabel")
 vehicleStatus.Name = "VehicleStatus"
 vehicleStatus.BackgroundColor3 = COLORS.panelInner
 vehicleStatus.BorderSizePixel = 0
-vehicleStatus.Position = UDim2.fromOffset(13, 241)
-vehicleStatus.Size = UDim2.fromOffset(280, 29)
+vehicleStatus.Position = UDim2.fromOffset(13, 137)
+vehicleStatus.Size = UDim2.fromOffset(280, 32)
 vehicleStatus.Font = Enum.Font.GothamMedium
-vehicleStatus.Text = "VEHICLE BOOST  •  SIT IN A VEHICLESEAT"
+vehicleStatus.Text = "NOT DRIVING  •  ENTER A VEHICLE"
 vehicleStatus.TextColor3 = COLORS.muted
 vehicleStatus.TextSize = 9
 vehicleStatus.TextWrapped = true
 vehicleStatus.Parent = body
 addCorner(vehicleStatus, 8)
 
-local monsterListTitle = Instance.new("TextLabel")
-monsterListTitle.Name = "MonsterListTitle"
-monsterListTitle.BackgroundTransparency = 1
-monsterListTitle.Position = UDim2.fromOffset(14, 277)
-monsterListTitle.Size = UDim2.fromOffset(280, 17)
-monsterListTitle.Font = Enum.Font.GothamBold
-monsterListTitle.Text = "ENTITIES IN RANGE  •  50M"
-monsterListTitle.TextColor3 = COLORS.text
-monsterListTitle.TextSize = 9
-monsterListTitle.TextXAlignment = Enum.TextXAlignment.Left
-monsterListTitle.Parent = body
+local boostValueLabel = Instance.new("TextLabel")
+boostValueLabel.Name = "BoostValue"
+boostValueLabel.BackgroundTransparency = 1
+boostValueLabel.Position = UDim2.fromOffset(15, 176)
+boostValueLabel.Size = UDim2.fromOffset(276, 18)
+boostValueLabel.Font = Enum.Font.GothamBold
+boostValueLabel.Text = "BOOST POWER  +100%"
+boostValueLabel.TextColor3 = COLORS.purple
+boostValueLabel.TextSize = 10
+boostValueLabel.TextXAlignment = Enum.TextXAlignment.Left
+boostValueLabel.Parent = body
 
-local monsterList = Instance.new("ScrollingFrame")
-monsterList.Name = "MonsterList"
-monsterList.Position = UDim2.fromOffset(13, 297)
-monsterList.Size = UDim2.fromOffset(280, 119)
-monsterList.BackgroundColor3 = COLORS.panelInner
-monsterList.BorderSizePixel = 0
-monsterList.ScrollBarThickness = 4
-monsterList.ScrollBarImageColor3 = COLORS.purple
-monsterList.ScrollingDirection = Enum.ScrollingDirection.Y
-monsterList.CanvasSize = UDim2.new(0, 0, 0, 0)
-monsterList.AutomaticCanvasSize = Enum.AutomaticSize.None
-monsterList.ClipsDescendants = true
-monsterList.Parent = body
-addCorner(monsterList, 8)
+local boostTrack = Instance.new("Frame")
+boostTrack.Name = "BoostSlider"
+boostTrack.Active = true
+boostTrack.Position = UDim2.fromOffset(17, 203)
+boostTrack.Size = UDim2.fromOffset(272, 9)
+boostTrack.BackgroundColor3 = Color3.fromRGB(54, 51, 75)
+boostTrack.BorderSizePixel = 0
+boostTrack.Parent = body
+addCorner(boostTrack, 6)
 
-local monsterListLayout = Instance.new("UIListLayout")
-monsterListLayout.Name = "ListLayout"
-monsterListLayout.Padding = UDim.new(0, 4)
-monsterListLayout.SortOrder = Enum.SortOrder.LayoutOrder
-monsterListLayout.Parent = monsterList
+local boostFill = Instance.new("Frame")
+boostFill.Name = "Fill"
+boostFill.Size = UDim2.new(1 / 3, 0, 1, 0)
+boostFill.BackgroundColor3 = COLORS.purple
+boostFill.BorderSizePixel = 0
+boostFill.Parent = boostTrack
+addCorner(boostFill, 6)
 
-local monsterEmptyLabel = Instance.new("TextLabel")
-monsterEmptyLabel.Name = "EmptyMessage"
-monsterEmptyLabel.LayoutOrder = -1
-monsterEmptyLabel.BackgroundTransparency = 1
-monsterEmptyLabel.Position = UDim2.fromOffset(8, 0)
-monsterEmptyLabel.Size = UDim2.new(1, -16, 0, 34)
-monsterEmptyLabel.Font = Enum.Font.GothamMedium
-monsterEmptyLabel.Text = "No NPC / Entity model detected within 50m"
-monsterEmptyLabel.TextColor3 = COLORS.muted
-monsterEmptyLabel.TextSize = 9
-monsterEmptyLabel.Parent = monsterList
+local boostKnob = Instance.new("Frame")
+boostKnob.Name = "Knob"
+boostKnob.AnchorPoint = Vector2.new(0.5, 0.5)
+boostKnob.Position = UDim2.new(1 / 3, 0, 0.5, 0)
+boostKnob.Size = UDim2.fromOffset(17, 17)
+boostKnob.BackgroundColor3 = COLORS.text
+boostKnob.BorderSizePixel = 0
+boostKnob.Parent = boostTrack
+addCorner(boostKnob, 9)
+addStroke(boostKnob, COLORS.purple, 0.1)
 
-monsterListLayout:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(function()
-    monsterList.CanvasSize = UDim2.new(
-        0, 0, 0, monsterListLayout.AbsoluteContentSize.Y + 6
-    )
-end)
+local boostMinLabel = Instance.new("TextLabel")
+boostMinLabel.BackgroundTransparency = 1
+boostMinLabel.Position = UDim2.fromOffset(15, 214)
+boostMinLabel.Size = UDim2.fromOffset(45, 13)
+boostMinLabel.Font = Enum.Font.GothamMedium
+boostMinLabel.Text = "0%"
+boostMinLabel.TextColor3 = COLORS.muted
+boostMinLabel.TextSize = 8
+boostMinLabel.TextXAlignment = Enum.TextXAlignment.Left
+boostMinLabel.Parent = body
+
+local boostMaxLabel = Instance.new("TextLabel")
+boostMaxLabel.BackgroundTransparency = 1
+boostMaxLabel.Position = UDim2.fromOffset(245, 214)
+boostMaxLabel.Size = UDim2.fromOffset(46, 13)
+boostMaxLabel.Font = Enum.Font.GothamMedium
+boostMaxLabel.Text = "300%"
+boostMaxLabel.TextColor3 = COLORS.muted
+boostMaxLabel.TextSize = 8
+boostMaxLabel.TextXAlignment = Enum.TextXAlignment.Right
+boostMaxLabel.Parent = body
+
+local vehicleButton = makeButton(
+    "VehicleBoostToggle",
+    "VEHICLE BOOST  •  OFF",
+    UDim2.fromOffset(13, 237),
+    UDim2.fromOffset(280, 39),
+    COLORS.button
+)
 
 local hint = Instance.new("TextLabel")
 hint.Name = "Hint"
 hint.BackgroundColor3 = COLORS.panelInner
 hint.BorderSizePixel = 0
-hint.Position = UDim2.fromOffset(13, 419)
+hint.Position = UDim2.fromOffset(13, 283)
 hint.Size = UDim2.fromOffset(280, 20)
 hint.Font = Enum.Font.GothamMedium
-hint.Text = "WASD MOVE  •  SPACE UP  •  CTRL DOWN  •  + / - SPEED"
+hint.Text = "WASD MOVE  •  SPACE UP  •  CTRL DOWN"
 hint.TextColor3 = COLORS.muted
 hint.TextSize = 8
 hint.Parent = body
 addCorner(hint, 8)
 
-local function setHint(text, color)
-    hint.Text = text
-    hint.TextColor3 = color or COLORS.muted
-end
-
 --// COLLAPSE / EXPAND --------------------------------------------------------
 local expanded = true
-local expandedSize = UDim2.fromOffset(306, 485)
+local expandedSize = UDim2.fromOffset(306, 335)
 local collapsedSize = UDim2.fromOffset(306, 43)
 local collapseTween
 
 collapseButton.Activated:Connect(function()
     expanded = not expanded
+
     if collapseTween then
         collapseTween:Cancel()
     end
@@ -424,7 +441,7 @@ local dragConnection = UserInputService.InputChanged:Connect(function(input)
     end
 end)
 
---// FLIGHT CONTROLLER (V3) ---------------------------------------------------
+--// FLIGHT CONTROLLER --------------------------------------------------------
 local MIN_SPEED_LEVEL = 1
 local MAX_SPEED_LEVEL = 10
 local speedLevel = 1
@@ -433,6 +450,7 @@ local currentCharacter = nil
 local currentHumanoid = nil
 local currentRoot = nil
 local diedConnection = nil
+local seatedConnection = nil
 local keyState = {}
 
 local flight = {
@@ -540,14 +558,12 @@ end
 
 local function getMovementDirection(camera)
     local direction = Vector3.zero
-
-    -- Flatten the camera vectors: looking up/down will not tilt the avatar
-    -- or change forward movement into a dive.
     local lookVector = camera.CFrame.LookVector
     local flatLook = Vector3.new(lookVector.X, 0, lookVector.Z)
 
     if flatLook.Magnitude < 0.001 then
-        local rootLook = currentRoot and currentRoot.CFrame.LookVector or Vector3.new(0, 0, -1)
+        local rootLook = currentRoot and currentRoot.CFrame.LookVector
+            or Vector3.new(0, 0, -1)
         flatLook = Vector3.new(rootLook.X, 0, rootLook.Z)
     end
 
@@ -559,6 +575,7 @@ local function getMovementDirection(camera)
 
     local rightVector = camera.CFrame.RightVector
     local flatRight = Vector3.new(rightVector.X, 0, rightVector.Z)
+
     if flatRight.Magnitude < 0.001 then
         flatRight = Vector3.new(flatLook.Z, 0, -flatLook.X)
     else
@@ -646,8 +663,6 @@ local function startFlight()
     flight.linearVelocity = linearVelocity
     flight.alignOrientation = alignOrientation
 
-    -- Keep the avatar upright and animated instead of forcing Physics /
-    -- PlatformStand, which previously made the character look like swimming.
     humanoid.PlatformStand = false
     humanoid.AutoRotate = false
     humanoid.WalkSpeed = 0
@@ -673,8 +688,6 @@ local function startFlight()
 
         local direction = getMovementDirection(camera)
 
-        -- Fallback for mobile thumbstick / gamepad, restricted to the
-        -- horizontal plane so camera pitch cannot cause accidental diving.
         if direction.Magnitude == 0 and humanoid.MoveDirection.Magnitude > 0 then
             local move = humanoid.MoveDirection
             direction = Vector3.new(move.X, 0, move.Z)
@@ -686,9 +699,9 @@ local function startFlight()
 
         linearVelocity.VectorVelocity = direction * getFlightSpeed()
 
-        -- Face camera heading only; vertical travel remains Space / Ctrl.
         local look = camera.CFrame.LookVector
         local flatLook = Vector3.new(look.X, 0, look.Z)
+
         if flatLook.Magnitude < 0.001 then
             local rootLook = root.CFrame.LookVector
             flatLook = Vector3.new(rootLook.X, 0, rootLook.Z)
@@ -715,32 +728,334 @@ local function toggleFlight()
     end
 end
 
---// LOCAL VEHICLE SPEED BOOST -----------------------------------------------
-local VEHICLE_BOOST_MULTIPLIER = 1.75
-local VEHICLE_ACCELERATION = 90 -- studs/s^2; smooth local velocity ramp
-
+--// VEHICLE DETECTION + BOOST -----------------------------------------------
+local MIN_BOOST_PERCENT = 0
+local MAX_BOOST_PERCENT = 300
+local BOOST_STEP = 10
+local boostPercent = 100
 local vehicleBoostEnabled = false
-local vehicleBoostSeat = nil
-local vehicleBoostRoot = nil
-local vehicleOriginalValues = nil
-local vehicleMonitorAccumulator = 0
-local vehicleMonitorConnection = nil
 
-local function restoreVehicleBoost()
-    local oldSeat = vehicleBoostSeat
-    local oldValues = vehicleOriginalValues
+local vehicleState = {
+    seatPart = nil,
+    controlSeat = nil,
+    model = nil,
+    root = nil,
+    isVehicle = false,
+    isCustom = false,
+    original = nil,
+    baseSpeed = 50,
+    lastSpeed = 0,
+}
 
-    if oldSeat and oldSeat.Parent and oldValues then
+local vehicleStatusAccumulator = 0
+local vehicleSettingsAccumulator = 0
+
+local function updateBoostSliderUI()
+    local ratio = boostPercent / MAX_BOOST_PERCENT
+    boostFill.Size = UDim2.new(ratio, 0, 1, 0)
+    boostKnob.Position = UDim2.new(ratio, 0, 0.5, 0)
+    boostValueLabel.Text = string.format("BOOST POWER  +%d%%", boostPercent)
+end
+
+local function restoreVehicleProperties()
+    local seat = vehicleState.controlSeat
+    local original = vehicleState.original
+
+    if seat and seat.Parent and original then
         pcall(function()
-            oldSeat.MaxSpeed = oldValues.MaxSpeed
-            oldSeat.Torque = oldValues.Torque
-            oldSeat.TurnSpeed = oldValues.TurnSpeed
+            seat.MaxSpeed = original.MaxSpeed
+            seat.Torque = original.Torque
+            seat.TurnSpeed = original.TurnSpeed
         end)
     end
+end
 
-    vehicleBoostSeat = nil
-    vehicleBoostRoot = nil
-    vehicleOriginalValues = nil
+local function restoreVehicleTuning()
+    restoreVehicleProperties()
+
+    vehicleState.controlSeat = nil
+    vehicleState.original = nil
+    vehicleState.root = nil
+    vehicleState.baseSpeed = 50
+    vehicleState.isVehicle = false
+    vehicleState.isCustom = false
+end
+
+local function getModelName(seatPart, model)
+    if model and model.Name then
+        return model.Name
+    end
+    if seatPart and seatPart.Name then
+        return seatPart.Name
+    end
+    return "Vehicle"
+end
+
+local function modelLooksLikeVehicle(model, seatPart)
+    if not model then
+        return seatPart and seatPart:IsA("VehicleSeat")
+    end
+
+    local name = string.lower(model.Name)
+    local vehicleWords = {
+        "car", "vehicle", "truck", "bus", "bike", "motor",
+        "boat", "plane", "ship", "jeep", "kart", "buggy",
+        "train", "aircraft", "scooter", "van", "รถ",
+    }
+
+    for _, word in ipairs(vehicleWords) do
+        if string.find(name, word, 1, true) then
+            return true
+        end
+    end
+
+    if seatPart and (
+        string.find(string.lower(seatPart.Name), "driver", 1, true)
+        or string.find(string.lower(seatPart.Name), "pilot", 1, true)
+        or string.find(string.lower(seatPart.Name), "vehicle", 1, true)
+    ) then
+        return true
+    end
+
+    local wheelOrEngineNames = {
+        "wheel", "wheels", "engine", "chassis", "axle", "tire", "tyre",
+    }
+
+    for _, descendant in ipairs(model:GetDescendants()) do
+        local descendantName = string.lower(descendant.Name)
+        for _, word in ipairs(wheelOrEngineNames) do
+            if string.find(descendantName, word, 1, true) then
+                return true
+            end
+        end
+    end
+
+    local partCount = 0
+    for _, descendant in ipairs(model:GetDescendants()) do
+        if descendant:IsA("BasePart") then
+            partCount += 1
+            if partCount >= 6 then
+                break
+            end
+        end
+    end
+
+    return partCount >= 6 and seatPart and seatPart:IsA("Seat")
+end
+
+local function readNumericVehicleSpeed(model, seatPart, controlSeat)
+    if controlSeat then
+        local ok, value = pcall(function()
+            return controlSeat.MaxSpeed
+        end)
+        if ok and typeof(value) == "number" and value > 0 then
+            return value
+        end
+    end
+
+    local objects = {seatPart, model}
+    for _, object in ipairs(objects) do
+        if object then
+            local ok, value = pcall(function()
+                return object:GetAttribute("MaxSpeed")
+            end)
+            if ok and typeof(value) == "number" and value > 0 then
+                return value
+            end
+        end
+    end
+
+    if model then
+        for _, descendant in ipairs(model:GetDescendants()) do
+            if descendant:IsA("NumberValue") then
+                local valueName = string.lower(descendant.Name)
+                if (valueName == "maxspeed" or valueName == "maxvelocity"
+                    or valueName == "speedlimit") and descendant.Value > 0 then
+                    return descendant.Value
+                end
+            end
+        end
+    end
+
+    return nil
+end
+
+local function restoreDetectedVehicle()
+    restoreVehicleTuning()
+    vehicleState.seatPart = nil
+    vehicleState.model = nil
+    vehicleState.lastSpeed = 0
+end
+
+local function setDetectedSeat(seatPart)
+    if seatPart == vehicleState.seatPart then
+        return
+    end
+
+    restoreDetectedVehicle()
+
+    if not seatPart or not seatPart.Parent then
+        return
+    end
+
+    if not seatPart:IsA("Seat") and not seatPart:IsA("VehicleSeat") then
+        return
+    end
+
+    vehicleState.seatPart = seatPart
+    vehicleState.model = seatPart:FindFirstAncestorOfClass("Model")
+
+    local model = vehicleState.model
+    local controlSeat = nil
+
+    if seatPart:IsA("VehicleSeat") then
+        controlSeat = seatPart
+    elseif model then
+        controlSeat = model:FindFirstChildWhichIsA("VehicleSeat", true)
+    end
+
+    local isVehicle = controlSeat ~= nil or modelLooksLikeVehicle(model, seatPart)
+    vehicleState.isVehicle = isVehicle
+    vehicleState.isCustom = isVehicle and controlSeat == nil
+
+    if not isVehicle then
+        return
+    end
+
+    vehicleState.controlSeat = controlSeat
+
+    local root = nil
+    if controlSeat then
+        root = controlSeat.AssemblyRootPart
+    end
+    if not root then
+        root = seatPart.AssemblyRootPart
+    end
+    if not root and model then
+        root = model.PrimaryPart or model:FindFirstChildWhichIsA("BasePart", true)
+    end
+    if not root then
+        root = seatPart
+    end
+
+    vehicleState.root = root
+
+    local baseSpeed = readNumericVehicleSpeed(model, seatPart, controlSeat)
+    if not baseSpeed or baseSpeed <= 0 then
+        local currentSpeed = root.AssemblyLinearVelocity.Magnitude
+        baseSpeed = math.max(40, currentSpeed)
+    end
+    vehicleState.baseSpeed = baseSpeed
+
+    if controlSeat then
+        local ok, original = pcall(function()
+            return {
+                MaxSpeed = controlSeat.MaxSpeed,
+                Torque = controlSeat.Torque,
+                TurnSpeed = controlSeat.TurnSpeed,
+            }
+        end)
+
+        if ok and original then
+            vehicleState.original = original
+            vehicleState.baseSpeed = math.max(1, original.MaxSpeed, baseSpeed)
+        end
+    end
+end
+
+local function applyVehicleSeatSettings()
+    local seat = vehicleState.controlSeat
+    local original = vehicleState.original
+
+    if not vehicleBoostEnabled or boostPercent <= 0 or not seat
+        or not seat.Parent or not original then
+        if seat and seat.Parent and original then
+            pcall(function()
+                seat.MaxSpeed = original.MaxSpeed
+                seat.Torque = original.Torque
+                seat.TurnSpeed = original.TurnSpeed
+            end)
+        end
+        return
+    end
+
+    local multiplier = 1 + (boostPercent / 100)
+
+    pcall(function()
+        if original.MaxSpeed > 0 then
+            seat.MaxSpeed = original.MaxSpeed * multiplier
+        end
+        if original.Torque > 0 then
+            seat.Torque = original.Torque * multiplier
+        end
+        if original.TurnSpeed > 0 then
+            seat.TurnSpeed = original.TurnSpeed * (1 + boostPercent / 300)
+        end
+    end)
+end
+
+local function getVehicleThrottle()
+    local controlSeat = vehicleState.controlSeat
+    local throttle = 0
+
+    if controlSeat then
+        pcall(function()
+            throttle = controlSeat.ThrottleFloat
+        end)
+
+        if math.abs(throttle) < 0.01 then
+            pcall(function()
+                throttle = controlSeat.Throttle
+            end)
+        end
+    end
+
+    if math.abs(throttle) < 0.01 then
+        if UserInputService:IsKeyDown(Enum.KeyCode.W)
+            or UserInputService:IsKeyDown(Enum.KeyCode.Up) then
+            throttle = 1
+        elseif UserInputService:IsKeyDown(Enum.KeyCode.S)
+            or UserInputService:IsKeyDown(Enum.KeyCode.Down) then
+            throttle = -1
+        end
+    end
+
+    return math.clamp(tonumber(throttle) or 0, -1, 1)
+end
+
+local function updateVehicleStatus()
+    local seatPart = vehicleState.seatPart
+
+    if not seatPart or not seatPart.Parent then
+        if vehicleBoostEnabled then
+            vehicleStatus.Text = "BOOST ON  •  WAITING FOR VEHICLE"
+            vehicleStatus.TextColor3 = COLORS.purple
+        else
+            vehicleStatus.Text = "NOT DRIVING  •  ENTER A VEHICLE"
+            vehicleStatus.TextColor3 = COLORS.muted
+        end
+        return
+    end
+
+    local vehicleName = getModelName(seatPart, vehicleState.model)
+
+    if not vehicleState.isVehicle then
+        vehicleStatus.Text = "SEAT DETECTED: " .. vehicleName .. "  •  NOT A VEHICLE"
+        vehicleStatus.TextColor3 = COLORS.red
+        return
+    end
+
+    if vehicleBoostEnabled then
+        vehicleStatus.Text = string.format(
+            "DRIVING: %s  •  BOOST +%d%%",
+            vehicleName,
+            boostPercent
+        )
+        vehicleStatus.TextColor3 = COLORS.green
+    else
+        vehicleStatus.Text = "DRIVING: " .. vehicleName .. "  •  BOOST OFF"
+        vehicleStatus.TextColor3 = COLORS.muted
+    end
 end
 
 local function updateVehicleButton()
@@ -755,141 +1070,30 @@ local function updateVehicleButton()
     end
 end
 
-local function getVehicleThrottle(seat)
-    local throttle = 0
-
-    pcall(function()
-        throttle = seat.ThrottleFloat
-    end)
-
-    if math.abs(throttle) < 0.01 then
-        pcall(function()
-            throttle = seat.Throttle
-        end)
-    end
-
-    return math.clamp(tonumber(throttle) or 0, -1, 1)
-end
-
-local function updateVehicleBoost()
-    if not vehicleBoostEnabled then
-        restoreVehicleBoost()
-        vehicleStatus.Text = "BOOST OFF  •  ORIGINAL SETTINGS RESTORED"
-        vehicleStatus.TextColor3 = COLORS.muted
+local function updateVehicleBoost(deltaTime)
+    if not vehicleBoostEnabled or not vehicleState.isVehicle
+        or not vehicleState.seatPart or not vehicleState.root then
         return
     end
 
-    local seat = currentHumanoid and currentHumanoid.SeatPart
-    if not seat then
-        restoreVehicleBoost()
-        vehicleStatus.Text = "SIT IN A VEHICLE TO ENABLE BOOST"
-        vehicleStatus.TextColor3 = COLORS.muted
+    local root = vehicleState.root
+    local seatPart = vehicleState.seatPart
+
+    if not root.Parent or root.Anchored or not seatPart.Parent then
         return
     end
 
-    if not seat:IsA("VehicleSeat") then
-        restoreVehicleBoost()
-        vehicleStatus.Text = "NOT A STANDARD VEHICLESEAT"
-        vehicleStatus.TextColor3 = COLORS.red
+    if boostPercent <= 0 then
         return
     end
 
-    if vehicleBoostSeat ~= seat then
-        restoreVehicleBoost()
-
-        local ok, values = pcall(function()
-            return {
-                MaxSpeed = seat.MaxSpeed,
-                Torque = seat.Torque,
-                TurnSpeed = seat.TurnSpeed,
-            }
-        end)
-
-        if not ok or not values then
-            vehicleStatus.Text = "CANNOT READ VEHICLE SETTINGS"
-            vehicleStatus.TextColor3 = COLORS.red
-            return
-        end
-
-        local root = seat.AssemblyRootPart or seat
-        if not root or not root:IsA("BasePart") or root.Anchored then
-            vehicleStatus.Text = "VEHICLE ROOT IS MISSING OR ANCHORED"
-            vehicleStatus.TextColor3 = COLORS.red
-            return
-        end
-
-        vehicleBoostSeat = seat
-        vehicleBoostRoot = root
-        vehicleOriginalValues = {
-            MaxSpeed = values.MaxSpeed,
-            Torque = values.Torque,
-            TurnSpeed = values.TurnSpeed,
-            BaseTargetSpeed = math.max(
-                1,
-                values.MaxSpeed,
-                math.abs(root.AssemblyLinearVelocity:Dot(seat.CFrame.LookVector))
-            ),
-        }
-
-        local settingsApplied = pcall(function()
-            seat.MaxSpeed = math.max(1, values.MaxSpeed * VEHICLE_BOOST_MULTIPLIER)
-            seat.Torque = math.max(1, values.Torque * VEHICLE_BOOST_MULTIPLIER)
-            seat.TurnSpeed = math.max(1, values.TurnSpeed * 1.15)
-        end)
-
-        if not settingsApplied then
-            restoreVehicleBoost()
-            vehicleStatus.Text = "VEHICLE SETTINGS ARE NOT LOCALLY WRITABLE"
-            vehicleStatus.TextColor3 = COLORS.red
-            return
-        end
-    end
-
-    local root = vehicleBoostRoot
-    local seatRoot = seat.AssemblyRootPart or seat
-    if not root or not root.Parent or root ~= seatRoot then
-        vehicleBoostRoot = seatRoot
-        root = seatRoot
-    end
-
-    local speed = 0
-    if root and root.Parent then
-        speed = root.AssemblyLinearVelocity:Dot(seat.CFrame.LookVector)
-    end
-
-    vehicleStatus.Text = string.format(
-        "LOCAL BOOST  %.2fX  •  SPEED %.1f STUD/S",
-        VEHICLE_BOOST_MULTIPLIER,
-        math.abs(speed)
-    )
-    vehicleStatus.TextColor3 = COLORS.green
-end
-
-local function applyVehicleBoost(deltaTime)
-    if not vehicleBoostEnabled or not vehicleBoostSeat
-        or not vehicleBoostRoot or not vehicleOriginalValues then
-        return
-    end
-
-    local seat = vehicleBoostSeat
-    local root = vehicleBoostRoot
-
-    if not seat.Parent or not root.Parent then
-        restoreVehicleBoost()
-        return
-    end
-
-    if currentHumanoid and currentHumanoid.SeatPart ~= seat then
-        restoreVehicleBoost()
-        return
-    end
-
-    local throttle = getVehicleThrottle(seat)
+    local throttle = getVehicleThrottle()
     if math.abs(throttle) < 0.01 then
         return
     end
 
-    local forward = seat.CFrame.LookVector
+    local directionPart = vehicleState.controlSeat or seatPart
+    local forward = directionPart.CFrame.LookVector
     if forward.Magnitude < 0.001 then
         return
     end
@@ -897,899 +1101,107 @@ local function applyVehicleBoost(deltaTime)
 
     local velocity = root.AssemblyLinearVelocity
     local forwardSpeed = velocity:Dot(forward)
-    local direction = throttle > 0 and 1 or -1
-    local targetSpeed = vehicleOriginalValues.BaseTargetSpeed * VEHICLE_BOOST_MULTIPLIER
-    local targetSignedSpeed = targetSpeed * direction
+    local targetSpeed = vehicleState.baseSpeed * (1 + boostPercent / 100)
+    local targetSignedSpeed = targetSpeed * throttle
 
-    local maxStep = VEHICLE_ACCELERATION * math.max(deltaTime, 0)
+    local acceleration = math.max(45, vehicleState.baseSpeed * 1.4)
+    local maxStep = acceleration * math.max(deltaTime, 0)
     local deltaSpeed = math.clamp(
         targetSignedSpeed - forwardSpeed,
         -maxStep,
         maxStep
     )
 
-    if math.abs(deltaSpeed) < 0.001 then
-        return
+    if math.abs(deltaSpeed) > 0.001 then
+        pcall(function()
+            root.AssemblyLinearVelocity = velocity + forward * deltaSpeed
+        end)
     end
 
-    -- Change only the forward/reverse velocity component. Preserve vertical
-    -- velocity and lateral drift so normal vehicle physics still applies.
-    local ok = pcall(function()
-        root.AssemblyLinearVelocity = velocity + forward * deltaSpeed
-    end)
-
-    if not ok then
-        vehicleStatus.Text = "LOCAL VEHICLE VELOCITY IS NOT WRITABLE"
-        vehicleStatus.TextColor3 = COLORS.red
-    end
+    vehicleState.lastSpeed = math.abs(forwardSpeed)
 end
+
+local function refreshVehicleBoost()
+    if vehicleBoostEnabled and vehicleState.isVehicle then
+        applyVehicleSeatSettings()
+    end
+    updateVehicleStatus()
+end
+
+local function setBoostPercent(value)
+    local snapped = math.floor((value / BOOST_STEP) + 0.5) * BOOST_STEP
+    boostPercent = math.clamp(snapped, MIN_BOOST_PERCENT, MAX_BOOST_PERCENT)
+    updateBoostSliderUI()
+
+    if vehicleBoostEnabled then
+        applyVehicleSeatSettings()
+    end
+    updateVehicleStatus()
+end
+
+local sliderDragging = false
+
+local function setBoostFromScreenX(screenX)
+    local width = math.max(1, boostTrack.AbsoluteSize.X)
+    local left = boostTrack.AbsolutePosition.X
+    local ratio = math.clamp((screenX - left) / width, 0, 1)
+    setBoostPercent(ratio * MAX_BOOST_PERCENT)
+end
+
+boostTrack.InputBegan:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1
+        or input.UserInputType == Enum.UserInputType.Touch then
+        sliderDragging = true
+        setBoostFromScreenX(input.Position.X)
+    end
+end)
+
+local sliderMoveConnection = UserInputService.InputChanged:Connect(function(input)
+    if sliderDragging and (
+        input.UserInputType == Enum.UserInputType.MouseMovement
+        or input.UserInputType == Enum.UserInputType.Touch
+    ) then
+        setBoostFromScreenX(input.Position.X)
+    end
+end)
+
+local sliderEndConnection = UserInputService.InputEnded:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1
+        or input.UserInputType == Enum.UserInputType.Touch then
+        sliderDragging = false
+    end
+end)
 
 vehicleButton.Activated:Connect(function()
     vehicleBoostEnabled = not vehicleBoostEnabled
     updateVehicleButton()
 
     if vehicleBoostEnabled then
-        updateVehicleBoost()
+        applyVehicleSeatSettings()
     else
-        restoreVehicleBoost()
-        vehicleStatus.Text = "BOOST OFF  •  ORIGINAL SETTINGS RESTORED"
-        vehicleStatus.TextColor3 = COLORS.muted
+        -- Restore tuning but keep the detected seat and its original values.
+        -- This allows the next ON toggle to re-apply the selected percentage.
+        restoreVehicleProperties()
     end
+
+    updateVehicleStatus()
 end)
 
-vehicleMonitorConnection = RunService.Heartbeat:Connect(function(deltaTime)
-    if not vehicleBoostEnabled then
-        return
-    end
+local function refreshDetectedSeat(seatPart)
+    if seatPart ~= vehicleState.seatPart then
+        setDetectedSeat(seatPart)
 
-    vehicleMonitorAccumulator += deltaTime
-    if vehicleMonitorAccumulator >= 0.25 then
-        vehicleMonitorAccumulator = 0
-        updateVehicleBoost()
-    end
-
-    applyVehicleBoost(deltaTime)
-end)
-
---// LOCAL-ONLY INVISIBILITY --------------------------------------------------
--- LocalTransparencyModifier is client-side. Other players will still see
--- this character normally; this button does not claim server-side invisibility.
-local invisible = false
-local visibilityCache = {}
-local visibilityDescendantAddedConnection = nil
-
-local function applyLocalVisibilityToInstance(instance)
-    if not invisible or not instance then
-        return
-    end
-
-    if instance:IsA("BasePart") then
-        if visibilityCache[instance] == nil then
-            visibilityCache[instance] = {
-                property = "LocalTransparencyModifier",
-                value = instance.LocalTransparencyModifier,
-            }
-        end
-        instance.LocalTransparencyModifier = 1
-    elseif instance:IsA("Decal") or instance:IsA("Texture") then
-        if visibilityCache[instance] == nil then
-            visibilityCache[instance] = {
-                property = "Transparency",
-                value = instance.Transparency,
-            }
-        end
-        instance.Transparency = 1
-    end
-end
-
-local function restoreLocalVisibility()
-    if visibilityDescendantAddedConnection then
-        visibilityDescendantAddedConnection:Disconnect()
-        visibilityDescendantAddedConnection = nil
-    end
-
-    for instance, saved in pairs(visibilityCache) do
-        if instance and instance.Parent then
-            pcall(function()
-                instance[saved.property] = saved.value
-            end)
+        if vehicleBoostEnabled and vehicleState.isVehicle then
+            applyVehicleSeatSettings()
         end
     end
 
-    table.clear(visibilityCache)
+    updateVehicleStatus()
 end
 
-local function applyLocalInvisibleToCharacter()
-    if not currentCharacter or not currentCharacter.Parent then
-        return
-    end
-
-    if visibilityDescendantAddedConnection then
-        visibilityDescendantAddedConnection:Disconnect()
-        visibilityDescendantAddedConnection = nil
-    end
-
-    for _, descendant in ipairs(currentCharacter:GetDescendants()) do
-        applyLocalVisibilityToInstance(descendant)
-    end
-
-    visibilityDescendantAddedConnection = currentCharacter.DescendantAdded:Connect(function(descendant)
-        task.defer(applyLocalVisibilityToInstance, descendant)
-    end)
-end
-
-local function updateInvisibleButton()
-    if invisible then
-        invisibleButton.Text = "◉  INVISIBLE ON"
-        invisibleButton.TextColor3 = COLORS.green
-        invisibleButton.BackgroundColor3 = Color3.fromRGB(37, 78, 67)
-    else
-        invisibleButton.Text = "◉  INVISIBLE OFF"
-        invisibleButton.TextColor3 = COLORS.text
-        invisibleButton.BackgroundColor3 = COLORS.button
-    end
-end
-
-local function setLocalInvisible(enabled)
-    invisible = enabled == true
-
-    if invisible then
-        applyLocalInvisibleToCharacter()
-    else
-        restoreLocalVisibility()
-    end
-
-    updateInvisibleButton()
-end
-
-invisibleButton.Activated:Connect(function()
-    setLocalInvisible(not invisible)
-end)
-
---// LOCAL MONSTER / ZOMBIE DETECTOR -----------------------------------------
--- This system only scans and highlights locally replicated NPC models.
--- It does not modify server AI, Humanoid health, damage, or authoritative CFrame.
-local MONSTER_NAME_KEYWORDS = {
-    "monster", "zombie", "enemy", "infected", "undead", "mutant",
-    "ghoul", "creature", "beast", "hostile", "demon", "skeleton",
-    "vampire", "alien", "boss", "npc", "mob", "entity", "minion",
-    "guard", "soldier", "bandit", "raider", "bot", "dummy",
-}
-
-local ENTITY_FOLDER_KEYWORDS = {
-    "monster", "monsters", "zombie", "zombies",
-    "enemy", "enemies", "infected", "undead",
-    "npc", "npcs", "mob", "mobs", "entity", "entities",
-    "boss", "bosses", "creature", "creatures",
-}
-
-local MONSTER_TAGS = {
-    "Monster", "Zombie", "Enemy", "Hostile", "Infected",
-    "NPC", "Entity", "Mob", "Boss", "Creature",
-}
-
-local MONSTER_BOOLEAN_ATTRIBUTES = {
-    "IsMonster", "IsZombie", "IsEnemy", "IsHostile",
-    "IsNPC", "IsEntity", "IsMob", "IsBoss",
-}
-
-local MONSTER_STRING_ATTRIBUTES = {
-    "EntityType", "Type", "Faction", "NPCType", "Category", "Role",
-}
-
-local METERS_PER_STUD = 0.28
-local MONSTER_RANGE_METERS = 50
-local MONSTER_RANGE_STUDS = MONSTER_RANGE_METERS / METERS_PER_STUD
-local MONSTER_SCAN_INTERVAL = 0.5
-
-local monsterGuardEnabled = true
-local trackedMonsters = {}
-local monsterScanAccumulator = 0
-
-local function matchesMonsterKeyword(value)
-    if value == nil then
-        return false
-    end
-
-    local text = string.lower(tostring(value))
-    for _, keyword in ipairs(MONSTER_NAME_KEYWORDS) do
-        if string.find(text, keyword, 1, true) then
-            return true
-        end
-    end
-
-    return false
-end
-
-local function matchesEntityFolder(value)
-    if value == nil then
-        return false
-    end
-
-    local text = string.lower(tostring(value))
-    for _, keyword in ipairs(ENTITY_FOLDER_KEYWORDS) do
-        if text == keyword or string.find(text, keyword, 1, true) then
-            return true
-        end
-    end
-
-    return false
-end
-
-local function isMonsterModel(model)
-    if not model or not model:IsA("Model") then
-        return false
-    end
-
-    if model == currentCharacter or Players:GetPlayerFromCharacter(model) then
-        return false
-    end
-
-    if not model:IsDescendantOf(workspace) then
-        return false
-    end
-
-    -- Broad recognition: custom-named NPCs are included when they use a
-    -- Humanoid or AnimationController, even if their names say nothing
-    -- about monsters, zombies, enemies, or NPCs.
-    if model:FindFirstChildWhichIsA("Humanoid", true)
-        or model:FindFirstChildWhichIsA("AnimationController", true) then
-        return true
-    end
-
-    for _, tag in ipairs(MONSTER_TAGS) do
-        if CollectionService:HasTag(model, tag) then
-            return true
-        end
-    end
-
-    for _, attributeName in ipairs(MONSTER_BOOLEAN_ATTRIBUTES) do
-        if model:GetAttribute(attributeName) == true then
-            return true
-        end
-    end
-
-    for _, attributeName in ipairs(MONSTER_STRING_ATTRIBUTES) do
-        local attributeValue = model:GetAttribute(attributeName)
-        if typeof(attributeValue) == "string" and matchesMonsterKeyword(attributeValue) then
-            return true
-        end
-    end
-
-    if matchesMonsterKeyword(model.Name) then
-        return true
-    end
-
-    -- Detect custom model names inside common entity/NPC containers.
-    local ancestor = model.Parent
-    for _ = 1, 6 do
-        if not ancestor then
-            break
-        end
-
-        if (ancestor:IsA("Folder") or ancestor:IsA("Model"))
-            and matchesEntityFolder(ancestor.Name) then
-            return true
-        end
-
-        ancestor = ancestor.Parent
-    end
-
-    return false
-end
-
-local monsterCandidates = {}
-local monsterRows = {}
-
-local function registerMonsterCandidate(instance)
-    if instance and instance:IsA("Model") and isMonsterModel(instance) then
-        monsterCandidates[instance] = true
-    end
-end
-
-local function registerEntityFromDescendant(instance)
-    if not instance then
-        return
-    end
-
-    if instance:IsA("Model") then
-        registerMonsterCandidate(instance)
-    end
-
-    -- Register the containing model when a Humanoid, root part, tag-bearing
-    -- part, or AnimationController is inserted after the model is parented.
-    local ancestor = instance:FindFirstAncestorOfClass("Model")
-    if ancestor then
-        registerMonsterCandidate(ancestor)
-    end
-end
-
--- Initial discovery pass. Includes custom-named NPCs using Humanoids.
-for _, instance in ipairs(workspace:GetDescendants()) do
-    if instance:IsA("Model") then
-        registerMonsterCandidate(instance)
-    end
-end
-
-local monsterCandidateAddedConnection = workspace.DescendantAdded:Connect(function(instance)
-    task.defer(registerEntityFromDescendant, instance)
-end)
-
-local monsterCandidateRemovingConnection = workspace.DescendantRemoving:Connect(function(instance)
-    if instance:IsA("Model") then
-        monsterCandidates[instance] = nil
-    end
-end)
-
-local function refreshTaggedMonsterCandidates()
-    for _, tag in ipairs(MONSTER_TAGS) do
-        for _, instance in ipairs(CollectionService:GetTagged(tag)) do
-            registerEntityFromDescendant(instance)
-        end
-    end
-end
-
-local function removeMonsterRow(model)
-    local row = monsterRows[model]
-    if row then
-        row:Destroy()
-        monsterRows[model] = nil
-    end
-end
-
-local function createMonsterRow(model)
-    local row = Instance.new("Frame")
-    row.Name = "EntityRow"
-    row.Size = UDim2.new(1, -8, 0, 0)
-    row.AutomaticSize = Enum.AutomaticSize.Y
-    row.BackgroundColor3 = COLORS.button
-    row.BorderSizePixel = 0
-    row.LayoutOrder = 0
-    row.Parent = monsterList
-    addCorner(row, 6)
-
-    local nameLabel = Instance.new("TextLabel")
-    nameLabel.Name = "EntityName"
-    nameLabel.BackgroundTransparency = 1
-    nameLabel.Position = UDim2.fromOffset(8, 4)
-    nameLabel.Size = UDim2.new(1, -86, 0, 0)
-    nameLabel.AutomaticSize = Enum.AutomaticSize.Y
-    nameLabel.Font = Enum.Font.GothamMedium
-    nameLabel.Text = model.Name
-    nameLabel.TextColor3 = COLORS.text
-    nameLabel.TextSize = 9
-    nameLabel.TextXAlignment = Enum.TextXAlignment.Left
-    nameLabel.TextTruncate = Enum.TextTruncate.AtEnd
-    nameLabel.Parent = row
-
-    local distanceLabel = Instance.new("TextLabel")
-    distanceLabel.Name = "Distance"
-    distanceLabel.BackgroundTransparency = 1
-    distanceLabel.AnchorPoint = Vector2.new(1, 0.5)
-    distanceLabel.Position = UDim2.new(1, -8, 0.5, 0)
-    distanceLabel.Size = UDim2.fromOffset(70, 24)
-    distanceLabel.Font = Enum.Font.GothamBold
-    distanceLabel.Text = "-- m"
-    distanceLabel.TextColor3 = COLORS.green
-    distanceLabel.TextSize = 9
-    distanceLabel.TextXAlignment = Enum.TextXAlignment.Right
-    distanceLabel.Parent = row
-
-    local entry = {
-        row = row,
-        nameLabel = nameLabel,
-        distanceLabel = distanceLabel,
-    }
-    monsterRows[model] = entry
-    return entry
-end
-
-local function updateMonsterRows(results)
-    local seen = {}
-
-    for index, item in ipairs(results) do
-        local model = item.model
-        seen[model] = true
-
-        local entry = monsterRows[model]
-        if not entry or not entry.row.Parent then
-            removeMonsterRow(model)
-            entry = createMonsterRow(model)
-        end
-
-        entry.row.LayoutOrder = index
-        entry.nameLabel.Text = model.Name
-        entry.distanceLabel.Text = string.format("%.1f m", item.distanceMeters)
-        entry.distanceLabel.TextColor3 =
-            item.distanceMeters <= 3 and COLORS.red or COLORS.green
-    end
-
-    for model in pairs(monsterRows) do
-        if not seen[model] then
-            removeMonsterRow(model)
-        end
-    end
-
-    monsterEmptyLabel.Visible = (#results == 0)
-    monsterList.CanvasPosition = Vector2.new(
-        monsterList.CanvasPosition.X,
-        math.min(
-            monsterList.CanvasPosition.Y,
-            math.max(0, monsterList.CanvasSize.Y.Offset - monsterList.AbsoluteSize.Y)
-        )
-    )
-end
-
-local METERS_PER_STUD = 0.28
-local MONSTER_RANGE_METERS = 50
-local MONSTER_RANGE_STUDS = MONSTER_RANGE_METERS / METERS_PER_STUD
-local MONSTER_SCAN_INTERVAL = 0.75
-
-local monsterGuardEnabled = true
-local trackedMonsters = {}
-local monsterScanAccumulator = 0
-
-local function matchesMonsterKeyword(value)
-    if value == nil then
-        return false
-    end
-
-    local text = string.lower(tostring(value))
-    for _, keyword in ipairs(MONSTER_NAME_KEYWORDS) do
-        if string.find(text, keyword, 1, true) then
-            return true
-        end
-    end
-
-    return false
-end
-
-local function isMonsterModel(model)
-    if not model or not model:IsA("Model") then
-        return false
-    end
-
-    if model == currentCharacter or Players:GetPlayerFromCharacter(model) then
-        return false
-    end
-
-    for _, tag in ipairs(MONSTER_TAGS) do
-        if CollectionService:HasTag(model, tag) then
-            return true
-        end
-    end
-
-    for _, attributeName in ipairs(MONSTER_BOOLEAN_ATTRIBUTES) do
-        if model:GetAttribute(attributeName) == true then
-            return true
-        end
-    end
-
-    for _, attributeName in ipairs(MONSTER_STRING_ATTRIBUTES) do
-        local attributeValue = model:GetAttribute(attributeName)
-        if typeof(attributeValue) == "string" and matchesMonsterKeyword(attributeValue) then
-            return true
-        end
-    end
-
-    if matchesMonsterKeyword(model.Name) then
-        return true
-    end
-
-    -- Also recognize custom model names stored inside folders such as
-    -- Workspace.Monsters, Workspace.Zombies, or Workspace.Enemies.
-    local ancestor = model.Parent
-    for _ = 1, 4 do
-        if not ancestor then
-            break
-        end
-
-        if ancestor:IsA("Folder") and matchesMonsterKeyword(ancestor.Name) then
-            return true
-        end
-
-        ancestor = ancestor.Parent
-    end
-
-    return false
-end
-
-local monsterCandidates = {}
-local monsterRows = {}
-
-local function registerMonsterCandidate(instance)
-    if instance and instance:IsA("Model") and isMonsterModel(instance) then
-        monsterCandidates[instance] = true
-    end
-end
-
--- One initial discovery pass. Later scans use this registry instead of
--- repeatedly traversing the entire Workspace.
-for _, instance in ipairs(workspace:GetDescendants()) do
-    if instance:IsA("Model") then
-        registerMonsterCandidate(instance)
-    end
-end
-
-local monsterCandidateAddedConnection = workspace.DescendantAdded:Connect(function(instance)
-    if instance:IsA("Model") then
-        task.defer(registerMonsterCandidate, instance)
-    end
-end)
-
-local monsterCandidateRemovingConnection = workspace.DescendantRemoving:Connect(function(instance)
-    if instance:IsA("Model") then
-        monsterCandidates[instance] = nil
-    end
-end)
-
--- Include models which were tagged after the initial discovery pass.
-local function refreshTaggedMonsterCandidates()
-    for _, tag in ipairs(MONSTER_TAGS) do
-        for _, instance in ipairs(CollectionService:GetTagged(tag)) do
-            registerMonsterCandidate(instance)
-        end
-    end
-end
-
-local function removeMonsterRow(model)
-    local row = monsterRows[model]
-    if row then
-        row:Destroy()
-        monsterRows[model] = nil
-    end
-end
-
-local function createMonsterRow(model)
-    local row = Instance.new("Frame")
-    row.Name = "MonsterRow"
-    row.Size = UDim2.new(1, -8, 0, 24)
-    row.BackgroundColor3 = COLORS.button
-    row.BorderSizePixel = 0
-    row.LayoutOrder = 0
-    row.Parent = monsterList
-    addCorner(row, 6)
-
-    local nameLabel = Instance.new("TextLabel")
-    nameLabel.Name = "MonsterName"
-    nameLabel.BackgroundTransparency = 1
-    nameLabel.Position = UDim2.fromOffset(8, 0)
-    nameLabel.Size = UDim2.new(1, -86, 1, 0)
-    nameLabel.Font = Enum.Font.GothamMedium
-    nameLabel.Text = model.Name
-    nameLabel.TextColor3 = COLORS.text
-    nameLabel.TextSize = 9
-    nameLabel.TextXAlignment = Enum.TextXAlignment.Left
-    nameLabel.TextTruncate = Enum.TextTruncate.AtEnd
-    nameLabel.Parent = row
-
-    local distanceLabel = Instance.new("TextLabel")
-    distanceLabel.Name = "Distance"
-    distanceLabel.BackgroundTransparency = 1
-    distanceLabel.AnchorPoint = Vector2.new(1, 0)
-    distanceLabel.Position = UDim2.new(1, -8, 0, 0)
-    distanceLabel.Size = UDim2.fromOffset(70, 24)
-    distanceLabel.Font = Enum.Font.GothamBold
-    distanceLabel.Text = "-- m"
-    distanceLabel.TextColor3 = COLORS.green
-    distanceLabel.TextSize = 9
-    distanceLabel.TextXAlignment = Enum.TextXAlignment.Right
-    distanceLabel.Parent = row
-
-    local entry = {
-        row = row,
-        nameLabel = nameLabel,
-        distanceLabel = distanceLabel,
-    }
-    monsterRows[model] = entry
-    return entry
-end
-
-local function updateMonsterRows(results)
-    local seen = {}
-
-    for index, item in ipairs(results) do
-        local model = item.model
-        seen[model] = true
-
-        local entry = monsterRows[model]
-        if not entry or not entry.row.Parent then
-            removeMonsterRow(model)
-            entry = createMonsterRow(model)
-        end
-
-        entry.row.LayoutOrder = index
-        entry.nameLabel.Text = model.Name
-        entry.distanceLabel.Text = string.format("%.1f m", item.distanceMeters)
-        entry.distanceLabel.TextColor3 =
-            item.distanceMeters <= 3 and COLORS.red or COLORS.green
-    end
-
-    for model in pairs(monsterRows) do
-        if not seen[model] then
-            removeMonsterRow(model)
-        end
-    end
-
-    monsterEmptyLabel.Visible = (#results == 0)
-    monsterList.CanvasPosition = Vector2.new(
-        monsterList.CanvasPosition.X,
-        math.min(
-            monsterList.CanvasPosition.Y,
-            math.max(0, monsterList.CanvasSize.Y.Offset - monsterList.AbsoluteSize.Y)
-        )
-    )
-end
-
-local function getMonsterRoot(model)
-    local root = model:FindFirstChild("HumanoidRootPart", true)
-    if root and root:IsA("BasePart") then
-        return root
-    end
-
-    if model.PrimaryPart and model.PrimaryPart:IsA("BasePart") then
-        return model.PrimaryPart
-    end
-
-    local torso = model:FindFirstChild("UpperTorso", true)
-        or model:FindFirstChild("Torso", true)
-    if torso and torso:IsA("BasePart") then
-        return torso
-    end
-
-    return model:FindFirstChildWhichIsA("BasePart", true)
-end
-
-local function removeMonsterVisuals(model)
-    local entry = trackedMonsters[model]
-    if not entry then
-        return
-    end
-
-    if entry.box then
-        entry.box:Destroy()
-    end
-
-    if entry.highlight then
-        entry.highlight:Destroy()
-    end
-
-    if entry.billboard then
-        entry.billboard:Destroy()
-    end
-
-    trackedMonsters[model] = nil
-end
-
-local function getModelBounds(model, root)
-    local ok, boxCFrame, boxSize = pcall(function()
-        return model:GetBoundingBox()
-    end)
-
-    if ok and boxCFrame and boxSize then
-        return root.CFrame:ToObjectSpace(boxCFrame), boxSize
-    end
-
-    return CFrame.identity, root.Size
-end
-
-local function createMonsterVisuals(model, root)
-    local highlight = Instance.new("Highlight")
-    highlight.Name = "ArceusEntityHighlight"
-    highlight.Adornee = model
-    highlight.FillColor = COLORS.red
-    highlight.OutlineColor = Color3.fromRGB(255, 170, 100)
-    highlight.FillTransparency = 0.94
-    highlight.OutlineTransparency = 0.05
-    highlight.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
-    highlight.Parent = model
-
-    local boxCFrame, boxSize = getModelBounds(model, root)
-
-    local box = Instance.new("BoxHandleAdornment")
-    box.Name = "ArceusEntityHitbox"
-    box.Adornee = root
-    box.CFrame = boxCFrame
-    box.Size = boxSize
-    box.AlwaysOnTop = true
-    box.ZIndex = 8
-    box.Transparency = 0.35
-    box.Color3 = Color3.fromRGB(255, 80, 105)
-    box.Parent = root
-
-    local billboard = Instance.new("BillboardGui")
-    billboard.Name = "ArceusEntityNameDistance"
-    billboard.Adornee = root
-    billboard.Size = UDim2.fromOffset(260, 38)
-    billboard.StudsOffset = Vector3.new(0, 3.5, 0)
-    billboard.AlwaysOnTop = true
-    billboard.LightInfluence = 0
-    billboard.MaxDistance = MONSTER_RANGE_STUDS + 20
-    billboard.Parent = playerGui
-
-    local label = Instance.new("TextLabel")
-    label.Name = "EntityNameDistance"
-    label.Size = UDim2.fromScale(1, 1)
-    label.BackgroundColor3 = Color3.fromRGB(36, 18, 27)
-    label.BackgroundTransparency = 0.08
-    label.BorderSizePixel = 0
-    label.Font = Enum.Font.GothamBold
-    label.TextColor3 = Color3.fromRGB(255, 235, 238)
-    label.TextStrokeTransparency = 0.7
-    label.TextSize = 9
-    label.TextWrapped = true
-    label.TextTruncate = Enum.TextTruncate.None
-    label.Parent = billboard
-    addCorner(label, 6)
-
-    local stroke = Instance.new("UIStroke")
-    stroke.Color = COLORS.red
-    stroke.Thickness = 1
-    stroke.Transparency = 0.15
-    stroke.Parent = label
-
-    local entry = {
-        box = box,
-        highlight = highlight,
-        billboard = billboard,
-        label = label,
-        root = root,
-    }
-
-    trackedMonsters[model] = entry
-    return entry
-end
-
-local function updateMonsterStatus(nearbyCount, nearestMeters)
-    if not monsterGuardEnabled then
-        monsterStatus.Text = "ENTITY SCANNER OFF"
-        monsterStatus.TextColor3 = COLORS.muted
-        monsterStatus.BackgroundColor3 = COLORS.panelInner
-        return
-    end
-
-    if nearbyCount > 0 then
-        monsterStatus.Text = string.format(
-            "%d ENTITY MODEL(S) IN 50M  •  NEAREST %.1fm",
-            nearbyCount,
-            nearestMeters or 0
-        )
-        monsterStatus.TextColor3 = Color3.fromRGB(255, 190, 195)
-        monsterStatus.BackgroundColor3 = Color3.fromRGB(66, 27, 39)
-    else
-        monsterStatus.Text = "NO NPC / ENTITY MODEL WITHIN 50M"
-        monsterStatus.TextColor3 = COLORS.green
-        monsterStatus.BackgroundColor3 = COLORS.panelInner
-    end
-end
-
-local function updateMonsterButton()
-    if monsterGuardEnabled then
-        monsterButton.Text = "ENTITY SCANNER  •  ON"
-        monsterButton.TextColor3 = COLORS.green
-        monsterButton.BackgroundColor3 = Color3.fromRGB(37, 78, 67)
-    else
-        monsterButton.Text = "ENTITY SCANNER  •  OFF"
-        monsterButton.TextColor3 = COLORS.text
-        monsterButton.BackgroundColor3 = COLORS.button
-    end
-end
-
-local function scanMonsters()
-    if not monsterGuardEnabled then
-        clearMonsterVisuals()
-        updateMonsterRows({})
-        updateMonsterStatus(0, nil)
-        return
-    end
-
-    if not currentRoot or not currentRoot.Parent then
-        clearMonsterVisuals()
-        updateMonsterRows({})
-        monsterStatus.Text = "WAITING FOR YOUR CHARACTER"
-        monsterStatus.TextColor3 = COLORS.muted
-        return
-    end
-
-    refreshTaggedMonsterCandidates()
-
-    local seen = {}
-    local results = {}
-    local nearestMeters = nil
-
-    for model in pairs(monsterCandidates) do
-        if not model.Parent or not isMonsterModel(model) then
-            monsterCandidates[model] = nil
-        else
-            local humanoid = model:FindFirstChildWhichIsA("Humanoid", true)
-            local root = getMonsterRoot(model)
-            local isAlive = not humanoid or humanoid.Health > 0
-
-            if root and root.Parent and isAlive then
-                local distanceStuds = (root.Position - currentRoot.Position).Magnitude
-
-                if distanceStuds <= MONSTER_RANGE_STUDS then
-                    local distanceMeters = distanceStuds * METERS_PER_STUD
-                    seen[model] = true
-
-                    table.insert(results, {
-                        model = model,
-                        root = root,
-                        distanceMeters = distanceMeters,
-                    })
-
-                    if not nearestMeters or distanceMeters < nearestMeters then
-                        nearestMeters = distanceMeters
-                    end
-                end
-            end
-        end
-    end
-
-    table.sort(results, function(a, b)
-        return a.distanceMeters < b.distanceMeters
-    end)
-
-    -- Show a hitbox, outline, full model name and distance for every
-    -- detected entity within range. The list below is also sorted nearest-first.
-    for _, item in ipairs(results) do
-        local model = item.model
-        local root = item.root
-        local entry = trackedMonsters[model]
-
-        if not entry or not entry.box or not entry.box.Parent
-            or not entry.highlight or not entry.highlight.Parent
-            or not entry.billboard or not entry.billboard.Parent then
-            removeMonsterVisuals(model)
-            entry = createMonsterVisuals(model, root)
-        end
-
-        entry.root = root
-        entry.box.Adornee = root
-        entry.box.CFrame, entry.box.Size = getModelBounds(model, root)
-        entry.highlight.Adornee = model
-        entry.billboard.Adornee = root
-        entry.label.Text = string.format(
-            "%s  •  %.1f m",
-            model.Name,
-            item.distanceMeters
-        )
-    end
-
-    for model in pairs(trackedMonsters) do
-        if not seen[model] or not model.Parent then
-            removeMonsterVisuals(model)
-        end
-    end
-
-    updateMonsterRows(results)
-    updateMonsterStatus(#results, nearestMeters)
-end
-
-monsterButton.Activated:Connect(function()
-    monsterGuardEnabled = not monsterGuardEnabled
-    updateMonsterButton()
-
-    if monsterGuardEnabled then
-        scanMonsters()
-    else
-        clearMonsterVisuals()
-        updateMonsterRows({})
-        updateMonsterStatus(0, nil)
-    end
-end)
-
-local monsterScanConnection = RunService.Heartbeat:Connect(function(deltaTime)
-    if not monsterGuardEnabled then
-        return
-    end
-
-    monsterScanAccumulator += deltaTime
-    if monsterScanAccumulator >= MONSTER_SCAN_INTERVAL then
-        monsterScanAccumulator = 0
-        scanMonsters()
-    end
-end)
+--// SLIDER INITIAL STATE -----------------------------------------------------
+updateBoostSliderUI()
+updateVehicleButton()
 
 --// BUTTON ACTIONS -----------------------------------------------------------
 plusButton.Activated:Connect(function()
@@ -1803,11 +1215,8 @@ minusButton.Activated:Connect(function()
 end)
 
 flyButton.Activated:Connect(toggleFlight)
-updateMonsterButton()
-updateVehicleButton()
-scanMonsters()
 
---// KEYBOARD INPUT -----------------------------------------------------------
+--// INPUT --------------------------------------------------------------------
 local inputBeganConnection = UserInputService.InputBegan:Connect(function(input, gameProcessed)
     if input.UserInputType ~= Enum.UserInputType.Keyboard then
         return
@@ -1815,6 +1224,7 @@ local inputBeganConnection = UserInputService.InputBegan:Connect(function(input,
     if gameProcessed or UserInputService:GetFocusedTextBox() then
         return
     end
+
     keyState[input.KeyCode] = true
 end)
 
@@ -1826,16 +1236,20 @@ end)
 
 local focusReleasedConnection = UserInputService.WindowFocusReleased:Connect(clearKeyState)
 
---// RESPAWN HANDLING ---------------------------------------------------------
+--// CHARACTER / VEHICLE DETECTION -------------------------------------------
 local function setCharacter(character)
     stopFlight()
-    restoreLocalVisibility()
-    restoreVehicleBoost()
 
+    if seatedConnection then
+        seatedConnection:Disconnect()
+        seatedConnection = nil
+    end
     if diedConnection then
         diedConnection:Disconnect()
         diedConnection = nil
     end
+
+    restoreDetectedVehicle()
 
     currentCharacter = character
     currentHumanoid = character:WaitForChild("Humanoid", 10)
@@ -1844,17 +1258,26 @@ local function setCharacter(character)
     if not currentHumanoid or not currentRoot then
         currentHumanoid = nil
         currentRoot = nil
+        vehicleStatus.Text = "CHARACTER NOT READY"
+        vehicleStatus.TextColor3 = COLORS.red
         return
     end
 
-    diedConnection = currentHumanoid.Died:Connect(function()
-        stopFlight()
+    seatedConnection = currentHumanoid.Seated:Connect(function(active, seatPart)
+        if active then
+            refreshDetectedSeat(seatPart or currentHumanoid.SeatPart)
+        else
+            refreshDetectedSeat(nil)
+        end
     end)
 
-    if invisible then
-        applyLocalInvisibleToCharacter()
-    end
+    diedConnection = currentHumanoid.Died:Connect(function()
+        stopFlight()
+        restoreDetectedVehicle()
+        updateVehicleStatus()
+    end)
 
+    refreshDetectedSeat(currentHumanoid.SeatPart)
     updateFlyButton()
 end
 
@@ -1865,28 +1288,65 @@ end)
 local characterRemovingConnection = player.CharacterRemoving:Connect(function(character)
     if character == currentCharacter then
         stopFlight()
-        restoreLocalVisibility()
-        restoreVehicleBoost()
+        restoreDetectedVehicle()
+
+        if seatedConnection then
+            seatedConnection:Disconnect()
+            seatedConnection = nil
+        end
         if diedConnection then
             diedConnection:Disconnect()
             diedConnection = nil
         end
+
         currentCharacter = nil
         currentHumanoid = nil
         currentRoot = nil
+        updateVehicleStatus()
     end
 end)
 
 if player.Character then
     task.spawn(setCharacter, player.Character)
 else
-    local character = player.CharacterAdded:Wait()
-    task.spawn(setCharacter, character)
+    task.spawn(function()
+        local character = player.CharacterAdded:Wait()
+        setCharacter(character)
+    end)
 end
 
-updateSpeedLabel()
-updateFlyButton()
-updateInvisibleButton()
+--// VEHICLE MONITOR ----------------------------------------------------------
+local vehicleMonitorConnection = RunService.Heartbeat:Connect(function(deltaTime)
+    if currentHumanoid then
+        local actualSeat = currentHumanoid.SeatPart
+
+        if not actualSeat and currentHumanoid.Sit and vehicleState.seatPart
+            and vehicleState.seatPart.Parent then
+            actualSeat = vehicleState.seatPart
+        end
+
+        if actualSeat ~= vehicleState.seatPart then
+            refreshDetectedSeat(actualSeat)
+        end
+    end
+
+    if vehicleBoostEnabled and vehicleState.isVehicle then
+        vehicleSettingsAccumulator += deltaTime
+        if vehicleSettingsAccumulator >= 0.35 then
+            vehicleSettingsAccumulator = 0
+            applyVehicleSeatSettings()
+            updateVehicleStatus()
+        end
+
+        updateVehicleBoost(deltaTime)
+    end
+
+    vehicleStatusAccumulator += deltaTime
+    if vehicleStatusAccumulator >= 0.3 then
+        vehicleStatusAccumulator = 0
+        updateVehicleStatus()
+    end
+end)
 
 --// CLEANUP ------------------------------------------------------------------
 local cleanedUp = false
@@ -1898,41 +1358,20 @@ local function cleanup(fromGui)
     cleanedUp = true
 
     stopFlight()
-    restoreLocalVisibility()
-    restoreVehicleBoost()
-    clearMonsterVisuals()
-    updateMonsterRows({})
+    restoreDetectedVehicle()
 
     if vehicleMonitorConnection then
         vehicleMonitorConnection:Disconnect()
         vehicleMonitorConnection = nil
     end
-
-    if monsterCandidateAddedConnection then
-        monsterCandidateAddedConnection:Disconnect()
-        monsterCandidateAddedConnection = nil
+    if sliderMoveConnection then
+        sliderMoveConnection:Disconnect()
+        sliderMoveConnection = nil
     end
-
-    if monsterCandidateRemovingConnection then
-        monsterCandidateRemovingConnection:Disconnect()
-        monsterCandidateRemovingConnection = nil
+    if sliderEndConnection then
+        sliderEndConnection:Disconnect()
+        sliderEndConnection = nil
     end
-
-    if monsterScanConnection then
-        monsterScanConnection:Disconnect()
-        monsterScanConnection = nil
-    end
-
-    if diedConnection then
-        diedConnection:Disconnect()
-        diedConnection = nil
-    end
-
-    if visibilityDescendantAddedConnection then
-        visibilityDescendantAddedConnection:Disconnect()
-        visibilityDescendantAddedConnection = nil
-    end
-
     if dragConnection then
         dragConnection:Disconnect()
     end
@@ -1951,8 +1390,16 @@ local function cleanup(fromGui)
     if characterRemovingConnection then
         characterRemovingConnection:Disconnect()
     end
+    if seatedConnection then
+        seatedConnection:Disconnect()
+        seatedConnection = nil
+    end
+    if diedConnection then
+        diedConnection:Disconnect()
+        diedConnection = nil
+    end
 
-    if not fromGui and gui and gui.Parent then
+    if not fromGui and gui.Parent then
         gui:Destroy()
     end
 end
@@ -1964,3 +1411,7 @@ end)
 script.Destroying:Connect(function()
     cleanup(false)
 end)
+
+updateSpeedLabel()
+updateFlyButton()
+updateVehicleStatus()
