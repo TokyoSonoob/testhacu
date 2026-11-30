@@ -1,5 +1,5 @@
 --[[
-    ARCEUS FLY V3 - FLY + VEHICLE BOOST V8
+    ARCEUS FLY V3 - FLY + VEHICLE BOOST V9
     Single LocalScript. The interface contains only Fly and Vehicle Boost.
 
     Install in StarterPlayer > StarterPlayerScripts.
@@ -55,16 +55,18 @@ end
 
 --// THEME --------------------------------------------------------------------
 local COLORS = {
-    panel = Color3.fromRGB(15, 16, 27),
-    panelTop = Color3.fromRGB(23, 23, 40),
-    panelInner = Color3.fromRGB(27, 27, 44),
-    purple = Color3.fromRGB(151, 96, 255),
-    purpleDark = Color3.fromRGB(91, 55, 171),
-    text = Color3.fromRGB(245, 243, 255),
-    muted = Color3.fromRGB(160, 157, 180),
-    green = Color3.fromRGB(75, 210, 145),
-    red = Color3.fromRGB(242, 102, 123),
-    button = Color3.fromRGB(38, 37, 57),
+    panel = Color3.fromRGB(29, 23, 43),
+    panelTop = Color3.fromRGB(49, 38, 67),
+    panelInner = Color3.fromRGB(40, 32, 56),
+    purple = Color3.fromRGB(198, 157, 255),
+    purpleDark = Color3.fromRGB(132, 91, 188),
+    pink = Color3.fromRGB(255, 166, 211),
+    cyan = Color3.fromRGB(117, 220, 255),
+    text = Color3.fromRGB(250, 246, 255),
+    muted = Color3.fromRGB(188, 174, 207),
+    green = Color3.fromRGB(132, 235, 185),
+    red = Color3.fromRGB(255, 137, 170),
+    button = Color3.fromRGB(63, 49, 84),
 }
 
 --// GUI ----------------------------------------------------------------------
@@ -82,16 +84,26 @@ frame.Active = true
 frame.BackgroundColor3 = COLORS.panel
 frame.BorderSizePixel = 0
 frame.Position = UDim2.new(0.08, 0, 0.30, 0)
-frame.Size = UDim2.fromOffset(306, 500)
+frame.Size = UDim2.fromOffset(306, 376)
 frame.ClipsDescendants = true
 frame.Parent = gui
+
+local frameScale = Instance.new("UIScale")
+frameScale.Scale = 0.92
+frameScale.Parent = frame
+
+TweenService:Create(
+    frameScale,
+    TweenInfo.new(0.32, Enum.EasingStyle.Back, Enum.EasingDirection.Out),
+    {Scale = 1}
+):Play()
 
 local frameCorner = Instance.new("UICorner")
 frameCorner.CornerRadius = UDim.new(0, 13)
 frameCorner.Parent = frame
 
 local frameStroke = Instance.new("UIStroke")
-frameStroke.Color = COLORS.purpleDark
+frameStroke.Color = COLORS.pink
 frameStroke.Thickness = 1.5
 frameStroke.Transparency = 0.12
 frameStroke.Parent = frame
@@ -103,6 +115,14 @@ topBar.BackgroundColor3 = COLORS.panelTop
 topBar.BorderSizePixel = 0
 topBar.Size = UDim2.new(1, 0, 0, 43)
 topBar.Parent = frame
+
+local topGradient = Instance.new("UIGradient")
+topGradient.Color = ColorSequence.new({
+    ColorSequenceKeypoint.new(0, COLORS.purpleDark),
+    ColorSequenceKeypoint.new(1, COLORS.pink),
+})
+topGradient.Rotation = 0
+topGradient.Parent = topBar
 
 local topCorner = Instance.new("UICorner")
 topCorner.CornerRadius = UDim.new(0, 13)
@@ -126,7 +146,7 @@ subtitle.BackgroundTransparency = 1
 subtitle.Position = UDim2.fromOffset(15, 24)
 subtitle.Size = UDim2.fromOffset(210, 13)
 subtitle.Font = Enum.Font.GothamMedium
-subtitle.Text = "FLIGHT  /  VEHICLE BOOST"
+subtitle.Text = "FLY  •  DRIVE  •  WATER"
 subtitle.TextColor3 = COLORS.muted
 subtitle.TextSize = 8
 subtitle.TextXAlignment = Enum.TextXAlignment.Left
@@ -179,33 +199,73 @@ local function makeButton(name, text, position, size, background)
     button.Size = size
     button.BackgroundColor3 = background or COLORS.button
     button.BorderSizePixel = 0
-    button.AutoButtonColor = true
+    button.AutoButtonColor = false
     button.Font = Enum.Font.GothamBold
     button.Text = text
     button.TextColor3 = COLORS.text
-    button.TextSize = 12
+    button.TextSize = 11
     button.TextWrapped = true
     button.Parent = body
-    addCorner(button, 9)
-    addStroke(button, COLORS.purple, 0.62)
+    addCorner(button, 10)
+
+    local buttonStroke = addStroke(button, COLORS.purple, 0.58)
+    local buttonScale = Instance.new("UIScale")
+    buttonScale.Scale = 1
+    buttonScale.Parent = button
+
+    local function animateScale(target, duration, style)
+        TweenService:Create(
+            buttonScale,
+            TweenInfo.new(duration, style or Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+            {Scale = target}
+        ):Play()
+    end
+
+    button.MouseEnter:Connect(function()
+        animateScale(1.025, 0.12)
+        TweenService:Create(
+            buttonStroke,
+            TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+            {Transparency = 0.18}
+        ):Play()
+    end)
+
+    button.MouseLeave:Connect(function()
+        animateScale(1, 0.12)
+        TweenService:Create(
+            buttonStroke,
+            TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+            {Transparency = 0.58}
+        ):Play()
+    end)
+
+    button.Activated:Connect(function()
+        animateScale(0.96, 0.07)
+        task.delay(0.07, function()
+            if button.Parent then
+                animateScale(1, 0.16, Enum.EasingStyle.Back)
+            end
+        end)
+    end)
+
     return button
 end
 
 local flyButton = makeButton(
     "FlyToggle",
-    "✦  FLY OFF",
-    UDim2.fromOffset(13, 12),
-    UDim2.fromOffset(280, 42),
+    "✦  FLY  •  OFF",
+    UDim2.fromOffset(13, 10),
+    UDim2.fromOffset(280, 36),
     COLORS.button
 )
 
 local speedCaption = Instance.new("TextLabel")
 speedCaption.Name = "SpeedCaption"
 speedCaption.BackgroundTransparency = 1
-speedCaption.Position = UDim2.fromOffset(15, 64)
-speedCaption.Size = UDim2.fromOffset(62, 36)
+speedCaption.Position = UDim2.fromOffset(15, 51)
+speedCaption.Size = UDim2.fromOffset(35, 30)
 speedCaption.Font = Enum.Font.GothamBold
-speedCaption.Text = "FLY SPEED"
+speedCaption.Text = "SPD"
 speedCaption.TextColor3 = COLORS.muted
 speedCaption.TextSize = 9
 speedCaption.TextXAlignment = Enum.TextXAlignment.Left
@@ -214,16 +274,16 @@ speedCaption.Parent = body
 local minusButton = makeButton(
     "Minus",
     "−",
-    UDim2.fromOffset(81, 62),
-    UDim2.fromOffset(39, 38),
+    UDim2.fromOffset(54, 51),
+    UDim2.fromOffset(35, 30),
     COLORS.button
 )
 minusButton.TextSize = 20
 
 local speedLabel = Instance.new("TextLabel")
 speedLabel.Name = "Speed"
-speedLabel.Position = UDim2.fromOffset(128, 62)
-speedLabel.Size = UDim2.fromOffset(49, 38)
+speedLabel.Position = UDim2.fromOffset(96, 51)
+speedLabel.Size = UDim2.fromOffset(52, 30)
 speedLabel.BackgroundColor3 = COLORS.panelInner
 speedLabel.BorderSizePixel = 0
 speedLabel.Font = Enum.Font.GothamBold
@@ -237,16 +297,16 @@ addStroke(speedLabel, COLORS.purple, 0.55)
 local plusButton = makeButton(
     "Plus",
     "+",
-    UDim2.fromOffset(185, 62),
-    UDim2.fromOffset(39, 38),
+    UDim2.fromOffset(155, 51),
+    UDim2.fromOffset(35, 30),
     COLORS.button
 )
 plusButton.TextSize = 20
 
 local speedUnit = Instance.new("TextLabel")
 speedUnit.BackgroundTransparency = 1
-speedUnit.Position = UDim2.fromOffset(232, 62)
-speedUnit.Size = UDim2.fromOffset(58, 38)
+speedUnit.Position = UDim2.fromOffset(198, 51)
+speedUnit.Size = UDim2.fromOffset(48, 30)
 speedUnit.Font = Enum.Font.GothamMedium
 speedUnit.Text = "LEVEL"
 speedUnit.TextColor3 = COLORS.muted
@@ -256,8 +316,8 @@ speedUnit.Parent = body
 local upButton = makeButton(
     "AscendButton",
     "▲  UP",
-    UDim2.fromOffset(13, 105),
-    UDim2.fromOffset(136, 32),
+    UDim2.fromOffset(13, 88),
+    UDim2.fromOffset(136, 30),
     COLORS.button
 )
 upButton.TextSize = 10
@@ -265,15 +325,15 @@ upButton.TextSize = 10
 local downButton = makeButton(
     "DescendButton",
     "▼  DOWN",
-    UDim2.fromOffset(157, 105),
-    UDim2.fromOffset(136, 32),
+    UDim2.fromOffset(157, 88),
+    UDim2.fromOffset(136, 30),
     COLORS.button
 )
 downButton.TextSize = 10
 
 local separator = Instance.new("Frame")
 separator.Name = "Separator"
-separator.Position = UDim2.fromOffset(13, 146)
+separator.Position = UDim2.fromOffset(13, 124)
 separator.Size = UDim2.fromOffset(280, 1)
 separator.BackgroundColor3 = COLORS.purpleDark
 separator.BackgroundTransparency = 0.35
@@ -283,7 +343,7 @@ separator.Parent = body
 local vehicleTitle = Instance.new("TextLabel")
 vehicleTitle.Name = "VehicleTitle"
 vehicleTitle.BackgroundTransparency = 1
-vehicleTitle.Position = UDim2.fromOffset(15, 154)
+vehicleTitle.Position = UDim2.fromOffset(15, 130)
 vehicleTitle.Size = UDim2.fromOffset(276, 17)
 vehicleTitle.Font = Enum.Font.GothamBold
 vehicleTitle.Text = "VEHICLE BOOST"
@@ -291,18 +351,20 @@ vehicleTitle.TextColor3 = COLORS.text
 vehicleTitle.TextSize = 10
 vehicleTitle.TextXAlignment = Enum.TextXAlignment.Left
 vehicleTitle.Parent = body
+vehicleTitle.Visible = false
 
 local vehicleStatus = Instance.new("TextLabel")
 vehicleStatus.Name = "VehicleStatus"
 vehicleStatus.BackgroundColor3 = COLORS.panelInner
 vehicleStatus.BorderSizePixel = 0
-vehicleStatus.Position = UDim2.fromOffset(13, 175)
-vehicleStatus.Size = UDim2.fromOffset(280, 28)
+vehicleStatus.Position = UDim2.fromOffset(13, 208)
+vehicleStatus.Size = UDim2.fromOffset(280, 24)
 vehicleStatus.Font = Enum.Font.GothamMedium
-vehicleStatus.Text = "NOT DRIVING  •  ENTER A VEHICLE"
+vehicleStatus.Text = "NO VEHICLE"
 vehicleStatus.TextColor3 = COLORS.muted
 vehicleStatus.TextSize = 9
-vehicleStatus.TextWrapped = true
+vehicleStatus.TextWrapped = false
+vehicleStatus.TextTruncate = Enum.TextTruncate.AtEnd
 vehicleStatus.Parent = body
 addCorner(vehicleStatus, 8)
 
@@ -310,10 +372,10 @@ local vehicleSpeedStatus = Instance.new("TextLabel")
 vehicleSpeedStatus.Name = "VehicleSpeedStatus"
 vehicleSpeedStatus.BackgroundColor3 = COLORS.panelInner
 vehicleSpeedStatus.BorderSizePixel = 0
-vehicleSpeedStatus.Position = UDim2.fromOffset(13, 208)
-vehicleSpeedStatus.Size = UDim2.fromOffset(280, 38)
+vehicleSpeedStatus.Position = UDim2.fromOffset(13, 236)
+vehicleSpeedStatus.Size = UDim2.fromOffset(280, 34)
 vehicleSpeedStatus.Font = Enum.Font.GothamMedium
-vehicleSpeedStatus.Text = "SPEED: -- studs/s  |  -- km/h\nMAX TARGET: -- studs/s  |  -- km/h"
+vehicleSpeedStatus.Text = "NOW  -- st/s  •  -- km/h\nMAX  -- st/s  •  -- km/h"
 vehicleSpeedStatus.TextColor3 = COLORS.text
 vehicleSpeedStatus.TextSize = 8
 vehicleSpeedStatus.TextXAlignment = Enum.TextXAlignment.Left
@@ -325,10 +387,10 @@ addCorner(vehicleSpeedStatus, 8)
 local boostValueLabel = Instance.new("TextLabel")
 boostValueLabel.Name = "BoostValue"
 boostValueLabel.BackgroundTransparency = 1
-boostValueLabel.Position = UDim2.fromOffset(15, 252)
+boostValueLabel.Position = UDim2.fromOffset(15, 276)
 boostValueLabel.Size = UDim2.fromOffset(276, 18)
 boostValueLabel.Font = Enum.Font.GothamBold
-boostValueLabel.Text = "BOOST POWER  +100%"
+boostValueLabel.Text = "BOOST  +100%"
 boostValueLabel.TextColor3 = COLORS.purple
 boostValueLabel.TextSize = 10
 boostValueLabel.TextXAlignment = Enum.TextXAlignment.Left
@@ -337,7 +399,7 @@ boostValueLabel.Parent = body
 local boostTrack = Instance.new("Frame")
 boostTrack.Name = "BoostSlider"
 boostTrack.Active = true
-boostTrack.Position = UDim2.fromOffset(17, 275)
+boostTrack.Position = UDim2.fromOffset(17, 295)
 boostTrack.Size = UDim2.fromOffset(272, 9)
 boostTrack.BackgroundColor3 = Color3.fromRGB(54, 51, 75)
 boostTrack.BorderSizePixel = 0
@@ -365,7 +427,7 @@ addStroke(boostKnob, COLORS.purple, 0.1)
 
 local boostMinLabel = Instance.new("TextLabel")
 boostMinLabel.BackgroundTransparency = 1
-boostMinLabel.Position = UDim2.fromOffset(15, 287)
+boostMinLabel.Position = UDim2.fromOffset(15, 307)
 boostMinLabel.Size = UDim2.fromOffset(45, 13)
 boostMinLabel.Font = Enum.Font.GothamMedium
 boostMinLabel.Text = "0%"
@@ -376,7 +438,7 @@ boostMinLabel.Parent = body
 
 local boostMaxLabel = Instance.new("TextLabel")
 boostMaxLabel.BackgroundTransparency = 1
-boostMaxLabel.Position = UDim2.fromOffset(245, 287)
+boostMaxLabel.Position = UDim2.fromOffset(245, 307)
 boostMaxLabel.Size = UDim2.fromOffset(46, 13)
 boostMaxLabel.Font = Enum.Font.GothamMedium
 boostMaxLabel.Text = "300%"
@@ -387,26 +449,35 @@ boostMaxLabel.Parent = body
 
 local vehicleButton = makeButton(
     "VehicleBoostToggle",
-    "VEHICLE BOOST  •  OFF",
-    UDim2.fromOffset(13, 308),
-    UDim2.fromOffset(280, 37),
+    "⚡  BOOST  •  OFF",
+    UDim2.fromOffset(13, 128),
+    UDim2.fromOffset(136, 34),
     COLORS.button
 )
 
 local noclipButton = makeButton(
     "NoclipToggle",
-    "NOCLIP  •  OFF",
-    UDim2.fromOffset(13, 378),
-    UDim2.fromOffset(280, 32),
+    "◈  NOCLIP  •  OFF",
+    UDim2.fromOffset(157, 128),
+    UDim2.fromOffset(136, 34),
     COLORS.button
 )
-noclipButton.TextSize = 10
+noclipButton.TextSize = 9
+
+local onWaterButton = makeButton(
+    "OnWaterToggle",
+    "◎  WATER  •  OFF",
+    UDim2.fromOffset(13, 168),
+    UDim2.fromOffset(136, 34),
+    COLORS.button
+)
+onWaterButton.TextSize = 9
 
 local friendButton = makeButton(
     "FindFriend",
-    "⌖  FIND FRIEND / PLAYER",
-    UDim2.fromOffset(13, 416),
-    UDim2.fromOffset(280, 32),
+    "⌖  FIND",
+    UDim2.fromOffset(157, 168),
+    UDim2.fromOffset(136, 34),
     COLORS.button
 )
 friendButton.TextSize = 10
@@ -415,20 +486,21 @@ local hint = Instance.new("TextLabel")
 hint.Name = "Hint"
 hint.BackgroundColor3 = COLORS.panelInner
 hint.BorderSizePixel = 0
-hint.Position = UDim2.fromOffset(13, 455)
-hint.Size = UDim2.fromOffset(280, 18)
+hint.Position = UDim2.fromOffset(13, 340)
+hint.Size = UDim2.fromOffset(280, 14)
 hint.Font = Enum.Font.GothamMedium
 hint.Text = "WASD MOVE  •  ▲ UP / ▼ DOWN  •  +/- SPEED"
 hint.TextColor3 = COLORS.muted
 hint.TextSize = 8
 hint.Parent = body
+hint.Visible = false
 addCorner(hint, 8)
 
 -- Player Finder popup. It is a child of the main frame so it follows dragging.
 local friendPanel = Instance.new("Frame")
 friendPanel.Name = "FriendFinderPanel"
 friendPanel.Position = UDim2.fromOffset(13, 50)
-friendPanel.Size = UDim2.fromOffset(280, 435)
+friendPanel.Size = UDim2.fromOffset(280, 315)
 friendPanel.BackgroundColor3 = COLORS.panelTop
 friendPanel.BorderSizePixel = 0
 friendPanel.Visible = false
@@ -512,7 +584,7 @@ addCorner(clearMarkerButton, 8)
 local friendList = Instance.new("ScrollingFrame")
 friendList.Name = "PlayerList"
 friendList.Position = UDim2.fromOffset(8, 139)
-friendList.Size = UDim2.fromOffset(264, 278)
+friendList.Size = UDim2.fromOffset(264, 160)
 friendList.BackgroundColor3 = COLORS.panelInner
 friendList.BorderSizePixel = 0
 friendList.ScrollBarThickness = 4
@@ -530,7 +602,7 @@ friendListLayout.Parent = friendList
 
 local friendPanelHint = Instance.new("TextLabel")
 friendPanelHint.BackgroundTransparency = 1
-friendPanelHint.Position = UDim2.fromOffset(10, 418)
+friendPanelHint.Position = UDim2.fromOffset(10, 302)
 friendPanelHint.Size = UDim2.fromOffset(260, 13)
 friendPanelHint.Font = Enum.Font.GothamMedium
 friendPanelHint.Text = "SELECT A PLAYER TO SHOW THE DIRECTION ARROW"
@@ -582,7 +654,7 @@ markerInfo.Parent = markerFrame
 
 --// COLLAPSE / EXPAND --------------------------------------------------------
 local expanded = true
-local expandedSize = UDim2.fromOffset(306, 500)
+local expandedSize = UDim2.fromOffset(306, 376)
 local collapsedSize = UDim2.fromOffset(306, 43)
 local collapseTween
 
@@ -669,6 +741,7 @@ local speedLevel = 1
 local currentCharacter = nil
 local currentHumanoid = nil
 local currentRoot = nil
+local onWaterEnabled = false
 local vehicleState
 local diedConnection = nil
 local seatedConnection = nil
@@ -736,11 +809,11 @@ end
 
 local function updateFlyButton()
     if flight.active then
-        flyButton.Text = flight.vehicleMode and "✦  VEHICLE FLY ON" or "✦  FLY ON"
+        flyButton.Text = flight.vehicleMode and "✦  VEHICLE FLY  •  ON" or "✦  FLY  •  ON"
         flyButton.BackgroundColor3 = Color3.fromRGB(37, 78, 67)
         flyButton.TextColor3 = COLORS.green
     else
-        flyButton.Text = "✦  FLY OFF"
+        flyButton.Text = "✦  FLY  •  OFF"
         flyButton.BackgroundColor3 = COLORS.button
         flyButton.TextColor3 = COLORS.text
     end
@@ -982,6 +1055,13 @@ local function startFlight()
 
         if direction.Magnitude > 1 then
             direction = direction.Unit
+        end
+
+        if onWaterEnabled then
+            direction = Vector3.new(direction.X, 0, direction.Z)
+            if direction.Magnitude > 1 then
+                direction = direction.Unit
+            end
         end
 
         linearVelocity.VectorVelocity = direction * getFlightSpeed()
@@ -1272,18 +1352,117 @@ local vehicleSettingsAccumulator = 0
 --// FRONT-ONLY LOCAL NOCLIP -----------------------------------------------
 local noclipEnabled = false
 local noclipAccumulator = 0
--- Save only obstacles that this local Noclip pass temporarily changes.
-local noclipSaved = setmetatable({}, {__mode = "k"})
+local onWaterAccumulator = 0
+
+-- One shared collision manager prevents Noclip and OnWater from restoring
+-- a part while the other feature still needs that part non-collidable.
+local collisionOriginals = {}
+local noclipParts = {}
+local onWaterParts = {}
+
+local function partHasCollisionOwner(part)
+    return noclipParts[part] == true or onWaterParts[part] == true
+end
+
+local function disableCollisionFor(part, ownerSet)
+    if not part or not part:IsA("BasePart") then
+        return false
+    end
+
+    local original = collisionOriginals[part]
+    if original == nil then
+        if not part.CanCollide then
+            return false
+        end
+        original = part.CanCollide
+        collisionOriginals[part] = original
+    end
+
+    ownerSet[part] = true
+
+    if part.CanCollide then
+        pcall(function()
+            part.CanCollide = false
+        end)
+    end
+
+    return true
+end
+
+local function restoreCollisionPart(part)
+    if not part or partHasCollisionOwner(part) then
+        return
+    end
+
+    local original = collisionOriginals[part]
+    if original ~= nil then
+        pcall(function()
+            part.CanCollide = original
+        end)
+        collisionOriginals[part] = nil
+    end
+end
+
+local function releaseInactiveCollisionParts(ownerSet, seenParts)
+    local staleParts = {}
+
+    for part in pairs(ownerSet) do
+        if not seenParts[part] then
+            ownerSet[part] = nil
+            table.insert(staleParts, part)
+        end
+    end
+
+    for _, part in ipairs(staleParts) do
+        restoreCollisionPart(part)
+    end
+
+    for part in pairs(seenParts) do
+        ownerSet[part] = true
+    end
+end
+
+local function clearCollisionOwner(ownerSet)
+    local restoreList = {}
+
+    for part in pairs(ownerSet) do
+        ownerSet[part] = nil
+        local original = collisionOriginals[part]
+        if original ~= nil then
+            table.insert(restoreList, {
+                part = part,
+                original = original,
+            })
+        end
+    end
+
+    local function restorePass()
+        for _, entry in ipairs(restoreList) do
+            local part = entry.part
+            if part and not partHasCollisionOwner(part) then
+                pcall(function()
+                    part.CanCollide = entry.original
+                end)
+                if collisionOriginals[part] == entry.original then
+                    collisionOriginals[part] = nil
+                end
+            end
+        end
+    end
+
+    -- Restore immediately, then verify again after the current physics update.
+    restorePass()
+    task.defer(restorePass)
+    task.delay(0.12, restorePass)
+    task.delay(0.30, restorePass)
+end
 
 local function restoreAllNoclip()
-    for part, originalCanCollide in pairs(noclipSaved) do
-        if part and part.Parent then
-            pcall(function()
-                part.CanCollide = originalCanCollide
-            end)
-        end
-        noclipSaved[part] = nil
-    end
+    clearCollisionOwner(noclipParts)
+end
+
+local function restoreAllOnWater()
+    clearCollisionOwner(onWaterParts)
 end
 
 local function horizontalUnit(vector)
@@ -1295,8 +1474,6 @@ local function horizontalUnit(vector)
 end
 
 local function getNoclipProbeTarget()
-    -- Vehicle mode: follow actual travel direction. If the vehicle is
-    -- stopped against an obstacle, use the active driver's throttle.
     if vehicleState.isVehicle and vehicleState.seatPart
         and vehicleState.root and vehicleState.root.Parent then
 
@@ -1356,7 +1533,6 @@ local function getNoclipProbeTarget()
         return root, model, direction, boxCFrame, boxSize, true
     end
 
-    -- Character mode: only probe in the direction the Humanoid is moving.
     local root = currentRoot
     local character = currentCharacter
     local humanoid = currentHumanoid
@@ -1384,7 +1560,6 @@ local function isGroundSupportPart(part, root)
         return false
     end
 
-    -- Never disable the part directly underneath the player/vehicle.
     local localPosition
     local ok = pcall(function()
         localPosition = part.CFrame:PointToObjectSpace(root.Position)
@@ -1449,8 +1624,6 @@ local function updateNoclip()
         math.abs(right:Dot(boxCFrame.RightVector)) * boxSize.X * 0.5
         + math.abs(right:Dot(boxCFrame.LookVector)) * boxSize.Z * 0.5
 
-    -- A broad upright probe covers the vehicle body while keeping its
-    -- bottom slightly above the bounding-box floor line.
     local probeWidth = math.max(1.5, sideExtent * 2 + 0.5)
     local probeHeight = math.clamp(boxSize.Y * 0.92, 1.0, 12)
     local verticalLift = math.clamp(boxSize.Y * 0.04, 0.05, 0.6)
@@ -1478,12 +1651,7 @@ local function updateNoclip()
         Vector3.yAxis
     )
 
-    local frontProbeSize = Vector3.new(
-        probeWidth,
-        probeHeight,
-        frontDepth * 2
-    )
-
+    local frontProbeSize = Vector3.new(probeWidth, probeHeight, frontDepth * 2)
     local seenParts = {}
 
     local function markObstacle(part)
@@ -1496,32 +1664,13 @@ local function updateNoclip()
             return false
         end
 
-        local savedValue = noclipSaved[part]
-        if savedValue ~= nil then
+        local changed = disableCollisionFor(part, noclipParts)
+        if changed then
             seenParts[part] = true
-            return true
         end
-
-        if not part.CanCollide then
-            return false
-        end
-
-        noclipSaved[part] = part.CanCollide
-        local ok = pcall(function()
-            part.CanCollide = false
-        end)
-
-        if ok then
-            seenParts[part] = true
-            return true
-        end
-
-        noclipSaved[part] = nil
-        return false
+        return changed
     end
 
-    -- First use overlap queries. Unlike Raycast/Blockcast, these also find
-    -- walls the vehicle is already touching or slightly intersecting.
     local overlapParams = OverlapParams.new()
     overlapParams.FilterType = Enum.RaycastFilterType.Exclude
     overlapParams.FilterDescendantsInstances = exclude
@@ -1541,25 +1690,20 @@ local function updateNoclip()
 
         for _, part in ipairs(parts) do
             if part:IsA("BasePart") then
-                local wasSaved = noclipSaved[part] ~= nil
                 local changed = markObstacle(part)
-
-                if changed or wasSaved or isGroundSupportPart(part, root)
+                if changed or isGroundSupportPart(part, root)
                     or isOtherCharacterPart(part, container) then
                     addExcluded(part)
                 end
             end
         end
+
+        overlapParams.FilterDescendantsInstances = exclude
     end
 
-    -- Keep a wall disabled for as long as any part of the vehicle body
-    -- overlaps it, then also scan the immediate front bumper area.
     processOverlapBox(probeCFrame, bodyProbeSize)
     processOverlapBox(frontProbeCFrame, frontProbeSize)
 
-    -- Sweep the vehicle-sized volume ahead. Repeatedly exclude each hit so
-    -- several wall parts in a row are handled in one update, not just the
-    -- first thin part returned by a single cast.
     local castParams = RaycastParams.new()
     castParams.FilterType = Enum.RaycastFilterType.Exclude
     castParams.FilterDescendantsInstances = exclude
@@ -1570,13 +1714,9 @@ local function updateNoclip()
 
     local velocity = root.AssemblyLinearVelocity
     local horizontalSpeed = Vector3.new(velocity.X, 0, velocity.Z).Magnitude
-    local probeLength
-
-    if isVehicle then
-        probeLength = math.clamp(horizontalSpeed * 0.45 + 14, 20, 100)
-    else
-        probeLength = math.clamp(horizontalSpeed * 0.25 + 7, 10, 24)
-    end
+    local probeLength = isVehicle
+        and math.clamp(horizontalSpeed * 0.45 + 14, 20, 100)
+        or math.clamp(horizontalSpeed * 0.25 + 7, 10, 24)
 
     local sweepSize = Vector3.new(
         probeWidth,
@@ -1600,45 +1740,24 @@ local function updateNoclip()
 
         local hitPart = result.Instance
         if not hitPart:IsA("BasePart") then
-            -- Terrain and non-BasePart geometry cannot be made locally
-            -- non-collidable by this per-part method.
             break
         end
 
-        local wasSaved = noclipSaved[hitPart] ~= nil
         markObstacle(hitPart)
-
-        -- Exclude this hit for the remainder of the sweep so the next
-        -- obstacle behind it can be found.
         addExcluded(hitPart)
         castParams.FilterDescendantsInstances = exclude
-
-        if wasSaved or seenParts[hitPart] then
-            seenParts[hitPart] = true
-        end
     end
 
-    -- Restore only after the obstacle is no longer touching the body,
-    -- in the bumper zone, or anywhere in the forward sweep corridor.
-    for part, originalCanCollide in pairs(noclipSaved) do
-        if not seenParts[part] then
-            if part and part.Parent then
-                pcall(function()
-                    part.CanCollide = originalCanCollide
-                end)
-            end
-            noclipSaved[part] = nil
-        end
-    end
+    releaseInactiveCollisionParts(noclipParts, seenParts)
 end
 
 local function updateNoclipButton()
     if noclipEnabled then
-        noclipButton.Text = "FRONT NOCLIP  •  ON"
+        noclipButton.Text = "◈  NOCLIP  •  ON"
         noclipButton.TextColor3 = COLORS.green
-        noclipButton.BackgroundColor3 = Color3.fromRGB(37, 78, 67)
+        noclipButton.BackgroundColor3 = Color3.fromRGB(53, 76, 75)
     else
-        noclipButton.Text = "FRONT NOCLIP  •  OFF"
+        noclipButton.Text = "◈  NOCLIP  •  OFF"
         noclipButton.TextColor3 = COLORS.text
         noclipButton.BackgroundColor3 = COLORS.button
     end
@@ -1654,11 +1773,345 @@ noclipButton.Activated:Connect(function()
     updateNoclipButton()
 end)
 
+local onWaterY = nil
+local onWaterTarget = nil
+local onWaterHumanoid = nil
+local onWaterOriginalJumpPower = nil
+local onWaterOriginalJumpHeight = nil
+
+local function getOnWaterTarget()
+    if vehicleState.isVehicle and vehicleState.root
+        and vehicleState.root.Parent then
+        return vehicleState.root, vehicleState.model, true
+    end
+
+    if currentRoot and currentRoot.Parent then
+        return currentRoot, currentCharacter, false
+    end
+
+    return nil, nil, false
+end
+
+local function restoreOnWaterHumanoid()
+    if onWaterHumanoid and onWaterHumanoid.Parent then
+        if onWaterOriginalJumpPower ~= nil then
+            pcall(function()
+                onWaterHumanoid.JumpPower = onWaterOriginalJumpPower
+            end)
+        end
+        if onWaterOriginalJumpHeight ~= nil then
+            pcall(function()
+                onWaterHumanoid.JumpHeight = onWaterOriginalJumpHeight
+            end)
+        end
+    end
+
+    onWaterHumanoid = nil
+    onWaterOriginalJumpPower = nil
+    onWaterOriginalJumpHeight = nil
+end
+
+local function applyOnWaterHumanoidLock(isVehicle)
+    if isVehicle or not currentHumanoid or not currentHumanoid.Parent then
+        restoreOnWaterHumanoid()
+        return
+    end
+
+    if onWaterHumanoid ~= currentHumanoid then
+        restoreOnWaterHumanoid()
+        onWaterHumanoid = currentHumanoid
+        onWaterOriginalJumpPower = currentHumanoid.JumpPower
+        onWaterOriginalJumpHeight = currentHumanoid.JumpHeight
+    end
+
+    pcall(function()
+        currentHumanoid.Jump = false
+        currentHumanoid.JumpPower = 0
+        currentHumanoid.JumpHeight = 0
+    end)
+end
+
+local function refreshOnWaterTarget(forceCapture)
+    if not onWaterEnabled then
+        return
+    end
+
+    local root = getOnWaterTarget()
+    if forceCapture or root ~= onWaterTarget then
+        clearCollisionOwner(onWaterParts)
+        onWaterTarget = root
+        onWaterY = root and root.Position.Y or nil
+    end
+end
+
+local function getOnWaterDirection(root, isVehicle)
+    if isVehicle then
+        local velocity = root.AssemblyLinearVelocity
+        local direction = horizontalUnit(velocity)
+        if direction then
+            return direction
+        end
+
+        local controlSeat = vehicleState.controlSeat
+        local throttle = 0
+
+        if controlSeat then
+            pcall(function()
+                throttle = controlSeat.ThrottleFloat
+            end)
+            if math.abs(throttle) < 0.01 then
+                pcall(function()
+                    throttle = controlSeat.Throttle
+                end)
+            end
+        end
+
+        if math.abs(throttle) > 0.01 then
+            local facingPart = controlSeat or vehicleState.seatPart
+            direction = horizontalUnit(facingPart.CFrame.LookVector)
+            if direction and throttle < 0 then
+                direction = -direction
+            end
+            return direction
+        end
+    end
+
+    if flight.active then
+        local camera = workspace.CurrentCamera
+        if camera then
+            local flyDirection = getMovementDirection(camera)
+            local horizontal = horizontalUnit(flyDirection)
+            if horizontal then
+                return horizontal
+            end
+        end
+    end
+
+    if currentHumanoid then
+        local moveDirection = horizontalUnit(currentHumanoid.MoveDirection)
+        if moveDirection then
+            return moveDirection
+        end
+    end
+
+    return nil
+end
+
+local function updateOnWaterLock()
+    if not onWaterEnabled then
+        return
+    end
+
+    local root, container, isVehicle = getOnWaterTarget()
+    if root ~= onWaterTarget then
+        refreshOnWaterTarget(true)
+    end
+
+    if not root or not root.Parent or onWaterY == nil then
+        restoreAllOnWater()
+        applyOnWaterHumanoidLock(false)
+        return
+    end
+
+    applyOnWaterHumanoidLock(isVehicle)
+
+    local position = root.Position
+    if math.abs(position.Y - onWaterY) > 0.015 then
+        pcall(function()
+            root.CFrame = CFrame.new(position.X, onWaterY, position.Z)
+                * root.CFrame.Rotation
+        end)
+    end
+
+    local velocity = root.AssemblyLinearVelocity
+    if math.abs(velocity.Y) > 0.015 then
+        pcall(function()
+            root.AssemblyLinearVelocity = Vector3.new(velocity.X, 0, velocity.Z)
+        end)
+    end
+end
+
+local function updateOnWaterCollision()
+    if not onWaterEnabled then
+        return
+    end
+
+    local root, container, isVehicle = getOnWaterTarget()
+    if not root or not root.Parent or onWaterY == nil then
+        restoreAllOnWater()
+        return
+    end
+
+    local boxCFrame = root.CFrame
+    local boxSize = root.Size
+
+    if container then
+        pcall(function()
+            boxCFrame, boxSize = container:GetBoundingBox()
+        end)
+    end
+
+    local xExtent =
+        math.abs(boxCFrame.RightVector.X) * boxSize.X * 0.5
+        + math.abs(boxCFrame.LookVector.X) * boxSize.Z * 0.5
+    local zExtent =
+        math.abs(boxCFrame.RightVector.Z) * boxSize.X * 0.5
+        + math.abs(boxCFrame.LookVector.Z) * boxSize.Z * 0.5
+
+    local scanWidth = math.max(3.0, xExtent * 2 + 2.5)
+    local scanDepth = math.max(3.0, zExtent * 2 + 2.5)
+    local scanHeight = isVehicle
+        and math.clamp(boxSize.Y * 0.55, 1.8, 4.5)
+        or 2.8
+
+    local scanCenter = Vector3.new(root.Position.X, onWaterY, root.Position.Z)
+    local scanCFrame = CFrame.new(scanCenter)
+    local scanSize = Vector3.new(scanWidth, scanHeight, scanDepth)
+
+    local exclude = {}
+    if currentCharacter then
+        table.insert(exclude, currentCharacter)
+    end
+    if container and container ~= currentCharacter then
+        table.insert(exclude, container)
+    end
+    if vehicleState.seatPart then
+        table.insert(exclude, vehicleState.seatPart)
+    end
+    if vehicleState.root then
+        table.insert(exclude, vehicleState.root)
+    end
+
+    local seenParts = {}
+
+    local function markWaterObstacle(part)
+        if not part or not part:IsA("BasePart") then
+            return false
+        end
+        if isGroundSupportPart(part, root)
+            or isOtherCharacterPart(part, container) then
+            return false
+        end
+
+        local changed = disableCollisionFor(part, onWaterParts)
+        if changed then
+            seenParts[part] = true
+        end
+        return changed
+    end
+
+    local overlapParams = OverlapParams.new()
+    overlapParams.FilterType = Enum.RaycastFilterType.Exclude
+    overlapParams.FilterDescendantsInstances = exclude
+    overlapParams.MaxParts = 256
+    pcall(function()
+        overlapParams.RespectCanCollide = false
+    end)
+
+    local ok, nearbyParts = pcall(function()
+        return workspace:GetPartBoundsInBox(scanCFrame, scanSize, overlapParams)
+    end)
+
+    if ok and nearbyParts then
+        for _, part in ipairs(nearbyParts) do
+            markWaterObstacle(part)
+        end
+    end
+
+    -- Sweep in the actual X/Z travel direction. Since the direction is
+    -- recalculated from movement, this works forward, backward and sideways.
+    local direction = getOnWaterDirection(root, isVehicle)
+    if direction then
+        local velocity = root.AssemblyLinearVelocity
+        local horizontalSpeed = Vector3.new(velocity.X, 0, velocity.Z).Magnitude
+        local sweepLength = isVehicle
+            and math.clamp(horizontalSpeed * 0.35 + 10, 12, 55)
+            or math.clamp(horizontalSpeed * 0.25 + 6, 8, 22)
+
+        local castSize = Vector3.new(
+            math.max(2.5, scanWidth * 0.85),
+            scanHeight,
+            math.max(2.5, scanDepth * 0.85)
+        )
+
+        local castParams = RaycastParams.new()
+        castParams.FilterType = Enum.RaycastFilterType.Exclude
+        castParams.FilterDescendantsInstances = exclude
+        castParams.IgnoreWater = true
+        pcall(function()
+            castParams.RespectCanCollide = false
+        end)
+
+        for _ = 1, 32 do
+            local castOk, result = pcall(function()
+                return workspace:Blockcast(
+                    scanCFrame,
+                    castSize,
+                    direction * sweepLength,
+                    castParams
+                )
+            end)
+
+            if not castOk or not result or not result.Instance then
+                break
+            end
+
+            local hitPart = result.Instance
+            if not hitPart:IsA("BasePart") then
+                break
+            end
+
+            markWaterObstacle(hitPart)
+            table.insert(exclude, hitPart)
+            castParams.FilterDescendantsInstances = exclude
+        end
+    end
+
+    releaseInactiveCollisionParts(onWaterParts, seenParts)
+end
+
+local function updateOnWaterButton()
+    if onWaterEnabled then
+        onWaterButton.Text = "◎  WATER  •  ON"
+        onWaterButton.TextColor3 = COLORS.cyan
+        onWaterButton.BackgroundColor3 = Color3.fromRGB(40, 73, 88)
+    else
+        onWaterButton.Text = "◎  WATER  •  OFF"
+        onWaterButton.TextColor3 = COLORS.text
+        onWaterButton.BackgroundColor3 = COLORS.button
+    end
+end
+
+local function setOnWaterEnabled(enabled)
+    if onWaterEnabled == enabled then
+        return
+    end
+
+    onWaterEnabled = enabled
+
+    if onWaterEnabled then
+        refreshOnWaterTarget(true)
+        updateOnWaterLock()
+        updateOnWaterCollision()
+    else
+        restoreAllOnWater()
+        onWaterTarget = nil
+        onWaterY = nil
+        restoreOnWaterHumanoid()
+    end
+
+    updateOnWaterButton()
+end
+
+onWaterButton.Activated:Connect(function()
+    setOnWaterEnabled(not onWaterEnabled)
+end)
+
 local function updateBoostSliderUI()
     local ratio = boostPercent / MAX_BOOST_PERCENT
     boostFill.Size = UDim2.new(ratio, 0, 1, 0)
     boostKnob.Position = UDim2.new(ratio, 0, 0.5, 0)
-    boostValueLabel.Text = string.format("BOOST POWER  +%d%%", boostPercent)
+    boostValueLabel.Text = string.format("BOOST  +%d%%", boostPercent)
 end
 
 local function restoreVehicleProperties()
@@ -1953,7 +2406,7 @@ local function updateVehicleSpeedReadout()
 
     if not seatPart or not seatPart.Parent or not vehicleState.isVehicle
         or not root or not root.Parent then
-        vehicleSpeedStatus.Text = "SPEED: -- studs/s  |  -- km/h\nMAX TARGET: -- studs/s  |  -- km/h"
+        vehicleSpeedStatus.Text = "NOW  -- st/s  •  -- km/h\nMAX  -- st/s  •  -- km/h"
         vehicleSpeedStatus.TextColor3 = COLORS.muted
         return
     end
@@ -1966,7 +2419,7 @@ local function updateVehicleSpeedReadout()
     vehicleState.lastSpeed = actualSpeed
 
     vehicleSpeedStatus.Text = string.format(
-        "SPEED  %.1f st/s  |  %.1f km/h\nMAX TARGET  %s%.1f st/s  |  %.1f km/h",
+        "NOW  %.1f st/s  •  %.1f km/h\nMAX  %s%.1f st/s  •  %.1f km/h",
         actualSpeed,
         actualSpeed * STUDS_PER_SECOND_TO_KMH,
         estimatedMark,
@@ -1983,10 +2436,10 @@ local function updateVehicleStatus()
 
     if not seatPart or not seatPart.Parent then
         if vehicleBoostEnabled then
-            vehicleStatus.Text = "BOOST ON  •  WAITING FOR VEHICLE"
+            vehicleStatus.Text = "BOOST  •  WAITING"
             vehicleStatus.TextColor3 = COLORS.purple
         else
-            vehicleStatus.Text = "NOT DRIVING  •  ENTER A VEHICLE"
+            vehicleStatus.Text = "NO VEHICLE"
             vehicleStatus.TextColor3 = COLORS.muted
         end
         return
@@ -1995,31 +2448,31 @@ local function updateVehicleStatus()
     local vehicleName = getModelName(seatPart, vehicleState.model)
 
     if not vehicleState.isVehicle then
-        vehicleStatus.Text = "SEAT DETECTED: " .. vehicleName .. "  •  NOT A VEHICLE"
+        vehicleStatus.Text = "SEAT  •  " .. vehicleName
         vehicleStatus.TextColor3 = COLORS.red
         return
     end
 
     if vehicleBoostEnabled then
         vehicleStatus.Text = string.format(
-            "DRIVING: %s  •  BOOST +%d%%",
+            "%s  •  +%d%%",
             vehicleName,
             boostPercent
         )
         vehicleStatus.TextColor3 = COLORS.green
     else
-        vehicleStatus.Text = "DRIVING: " .. vehicleName .. "  •  BOOST OFF"
+        vehicleStatus.Text = vehicleName .. "  •  BOOST OFF"
         vehicleStatus.TextColor3 = COLORS.muted
     end
 end
 
 local function updateVehicleButton()
     if vehicleBoostEnabled then
-        vehicleButton.Text = "VEHICLE BOOST  •  ON"
+        vehicleButton.Text = "⚡  BOOST  •  ON"
         vehicleButton.TextColor3 = COLORS.green
         vehicleButton.BackgroundColor3 = Color3.fromRGB(37, 78, 67)
     else
-        vehicleButton.Text = "VEHICLE BOOST  •  OFF"
+        vehicleButton.Text = "⚡  BOOST  •  OFF"
         vehicleButton.TextColor3 = COLORS.text
         vehicleButton.BackgroundColor3 = COLORS.button
     end
@@ -2163,6 +2616,9 @@ local function refreshDetectedSeat(seatPart)
         if noclipEnabled and oldVehicleModel and oldVehicleModel ~= newVehicleModel then
             restoreAllNoclip()
         end
+        if onWaterEnabled and oldVehicleModel ~= newVehicleModel then
+            restoreAllOnWater()
+        end
 
         if flight.active and flight.vehicleMode then
             stopFlight()
@@ -2176,6 +2632,11 @@ local function refreshDetectedSeat(seatPart)
 
         if noclipEnabled then
             updateNoclip()
+        end
+        if onWaterEnabled then
+            refreshOnWaterTarget(true)
+            updateOnWaterLock()
+            updateOnWaterCollision()
         end
     end
 
@@ -2227,6 +2688,9 @@ local focusReleasedConnection = UserInputService.WindowFocusReleased:Connect(cle
 --// CHARACTER / VEHICLE DETECTION -------------------------------------------
 local function setCharacter(character)
     stopFlight()
+    if onWaterEnabled then
+        setOnWaterEnabled(false)
+    end
     if noclipEnabled then
         if currentCharacter then
             restoreAllNoclip()
@@ -2269,6 +2733,9 @@ local function setCharacter(character)
 
     diedConnection = currentHumanoid.Died:Connect(function()
         stopFlight()
+        if onWaterEnabled then
+            setOnWaterEnabled(false)
+        end
         if noclipEnabled then
             if currentCharacter then
                 restoreAllNoclip()
@@ -2292,6 +2759,9 @@ end)
 local characterRemovingConnection = player.CharacterRemoving:Connect(function(character)
     if character == currentCharacter then
         stopFlight()
+        if onWaterEnabled then
+            setOnWaterEnabled(false)
+        end
         if noclipEnabled then
             restoreAllNoclip()
             if vehicleState and vehicleState.model then
@@ -2351,6 +2821,17 @@ local vehicleMonitorConnection = RunService.Heartbeat:Connect(function(deltaTime
         noclipAccumulator = 0
     end
 
+    if onWaterEnabled then
+        updateOnWaterLock()
+        onWaterAccumulator += deltaTime
+        if onWaterAccumulator >= 0.04 then
+            onWaterAccumulator = 0
+            updateOnWaterCollision()
+        end
+    else
+        onWaterAccumulator = 0
+    end
+
     if vehicleBoostEnabled and vehicleState.isVehicle then
         vehicleSettingsAccumulator += deltaTime
         if vehicleSettingsAccumulator >= 0.35 then
@@ -2379,8 +2860,12 @@ local function cleanup(fromGui)
     cleanedUp = true
 
     stopFlight()
+    if onWaterEnabled then
+        setOnWaterEnabled(false)
+    end
     restoreDetectedVehicle()
     restoreAllNoclip()
+    restoreAllOnWater()
     clearPlayerMarker()
     friendPanel.Visible = false
 
@@ -2453,5 +2938,6 @@ updateSpeedLabel()
 updateFlyButton()
 updateVehicleButton()
 updateNoclipButton()
+updateOnWaterButton()
 updateVehicleStatus()
 refreshFriendList()
