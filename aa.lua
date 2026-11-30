@@ -1,5 +1,5 @@
 --[[
-    ARCEUS FLY V3 - FLY + VEHICLE BOOST V16
+    ARCEUS FLY V3 - FLY + VEHICLE BOOST V17
     Single LocalScript with Fly, Vehicle Boost, Noclip, OnWater, Friend Finder and My Vehicles.
 
     Install in StarterPlayer > StarterPlayerScripts.
@@ -28,7 +28,8 @@
     My Vehicles:
       - Records vehicles only when the local player is verified in a driver seat.
       - Keeps references to up to 30 original driven vehicles for this session.
-      - FLOAT moves the original model smoothly toward the local player; it never clones it.
+      - FLOAT moves the original model smoothly toward the local player at standing ground level; it never clones it.
+      - The vehicle bounding-box bottom is aligned to the destination ground.
       - Movement is cancelled if the vehicle disappears or becomes occupied.
       - A vehicle removed by the server cannot be restored by this LocalScript.
 
@@ -708,7 +709,7 @@ vehicleHistoryHint.BackgroundTransparency = 1
 vehicleHistoryHint.Position = UDim2.fromOffset(10, 283)
 vehicleHistoryHint.Size = UDim2.fromOffset(260, 22)
 vehicleHistoryHint.Font = Enum.Font.GothamMedium
-vehicleHistoryHint.Text = "FLOATS THE ORIGINAL VEHICLE IF IT STILL EXISTS"
+vehicleHistoryHint.Text = "FLOATS THE ORIGINAL AT YOUR STANDING LEVEL"
 vehicleHistoryHint.TextColor3 = COLORS.muted
 vehicleHistoryHint.TextSize = 7
 vehicleHistoryHint.TextWrapped = true
@@ -2442,19 +2443,66 @@ local function warpOriginalVehicle(entry, onComplete)
     end
 
     local targetRoot = currentRoot
-    local targetFrame = targetRoot.CFrame * CFrame.new(0, 2, -22)
+    local targetFrame = targetRoot.CFrame * CFrame.new(0, 0, -22)
     local startPosition = originalPivot.Position
-    local targetPosition = targetFrame.Position
     local preservedRotation = originalPivot - originalPivot.Position
+
+    -- Find the ground directly beneath the destination point, excluding
+    -- both the local character and the vehicle being recalled.
+    local rayOrigin = targetFrame.Position + Vector3.new(0, 18, 0)
+    local rayDirection = Vector3.new(0, -80, 0)
+    local rayParams = RaycastParams.new()
+    rayParams.FilterType = Enum.RaycastFilterType.Exclude
+    rayParams.FilterDescendantsInstances = {currentCharacter, model}
+    rayParams.IgnoreWater = false
+
+    local groundResult = nil
+    local rayOk = pcall(function()
+        groundResult = workspace:Raycast(rayOrigin, rayDirection, rayParams)
+    end)
+
+    local groundY
+    if rayOk and groundResult then
+        groundY = groundResult.Position.Y
+    else
+        -- Fallback to the standing floor height derived from the Humanoid.
+        local standingOffset = 3
+        if currentHumanoid then
+            standingOffset = currentHumanoid.HipHeight + (targetRoot.Size.Y * 0.5)
+        end
+        groundY = targetRoot.Position.Y - standingOffset
+    end
+
+    -- Align the bottom of the vehicle's oriented bounding box with the
+    -- standing surface, while preserving the original model pivot/rotation.
+    local boundsOk, boundsCFrame, boundsSize = pcall(function()
+        return model:GetBoundingBox()
+    end)
+    if not boundsOk or not boundsCFrame or not boundsSize then
+        return false, "CANNOT READ VEHICLE BOUNDS"
+    end
+
+    local relativeBounds = originalPivot:ToObjectSpace(boundsCFrame)
+    local rotatedBoundsOffset = preservedRotation:VectorToWorldSpace(relativeBounds.Position)
+    local rotationOnly = preservedRotation
+    local verticalExtent =
+        math.abs(rotationOnly.RightVector.Y) * (boundsSize.X * 0.5)
+        + math.abs(rotationOnly.UpVector.Y) * (boundsSize.Y * 0.5)
+        + math.abs(rotationOnly.LookVector.Y) * (boundsSize.Z * 0.5)
+
+    local targetPosition = Vector3.new(
+        targetFrame.Position.X,
+        groundY - rotatedBoundsOffset.Y + verticalExtent,
+        targetFrame.Position.Z
+    )
 
     local distance = (targetPosition - startPosition).Magnitude
     if distance < 2 then
         return false, "VEHICLE IS ALREADY NEARBY"
     end
 
-    -- A gentle arc makes the original vehicle appear to float toward the
-    -- player rather than instantly teleporting. This is a client-side motion.
-    local liftHeight = math.clamp(distance * 0.12, 5, 14)
+    -- The vehicle travels smoothly in a level, ground-aligned path with no
+    -- upward arc. Only its original model is moved; no clone is created.
     local progress = Instance.new("NumberValue")
     progress.Name = "ArceusVehicleFloatProgress"
     progress.Value = 0
@@ -2516,10 +2564,8 @@ local function warpOriginalVehicle(entry, onComplete)
         end
 
         local t = math.clamp(alpha, 0, 1)
-        local basePosition = startPosition:Lerp(targetPosition, t)
-        local arcOffset = math.sin(math.pi * t) * liftHeight
-        local floatingPosition = basePosition + Vector3.new(0, arcOffset, 0)
-        local nextPivot = CFrame.new(floatingPosition) * preservedRotation
+        local levelPosition = startPosition:Lerp(targetPosition, t)
+        local nextPivot = CFrame.new(levelPosition) * preservedRotation
 
         local moved = pcall(function()
             model:PivotTo(nextPivot)
