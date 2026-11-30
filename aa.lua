@@ -1,5 +1,5 @@
 --[[
-    ARCEUS FLY V3 - FLY + VEHICLE BOOST V10
+    ARCEUS FLY V3 - FLY + VEHICLE BOOST V11
     Single LocalScript. The interface contains only Fly and Vehicle Boost.
 
     Install in StarterPlayer > StarterPlayerScripts.
@@ -11,8 +11,11 @@
       +/- buttons = flight speed level
 
     Vehicle Boost:
-      - Adds acceleration only while a real throttle input is active.
-      - Releasing throttle stops the LocalScript speed assist immediately.
+      - Driver: uses local throttle input and adjusts local VehicleSeat tuning.
+      - Passenger: attempts bounded assist pulses only when measured forward
+        acceleration suggests the driver is actively accelerating.
+      - Passenger boost remains subject to Roblox network ownership/server
+        authority and cannot force another player's server-owned vehicle.
       - Detects Humanoid.SeatPart and Humanoid.Seated state continuously.
       - Shows the detected vehicle/seat name even while Boost is OFF.
       - Boost slider: 0% to 300% EXTRA speed (100% = 2x the base target).
@@ -1336,11 +1339,16 @@ vehicleState = {
     root = nil,
     isVehicle = false,
     isCustom = false,
+    isDriver = false,
+    driverHumanoid = nil,
     original = nil,
     baseSpeed = 50,
     baseSpeedSource = "estimated",
     baseSpeedIsEstimated = true,
     lastSpeed = 0,
+    lastForwardSpeed = nil,
+    lastPassengerBoostAt = 0,
+    passengerBoostAttempts = 0,
 }
 
 local vehicleStatusAccumulator = 0
@@ -2079,6 +2087,10 @@ local function updateBoostSliderUI()
 end
 
 local function restoreVehicleProperties()
+    if not vehicleState.isDriver then
+        return
+    end
+
     local seat = vehicleState.controlSeat
     local original = vehicleState.original
 
@@ -2102,6 +2114,11 @@ local function restoreVehicleTuning()
     vehicleState.baseSpeedIsEstimated = true
     vehicleState.isVehicle = false
     vehicleState.isCustom = false
+    vehicleState.isDriver = false
+    vehicleState.driverHumanoid = nil
+    vehicleState.lastForwardSpeed = nil
+    vehicleState.lastPassengerBoostAt = 0
+    vehicleState.passengerBoostAttempts = 0
 end
 
 local function getModelName(seatPart, model)
@@ -2230,11 +2247,35 @@ local function setDetectedSeat(seatPart)
 
     local model = vehicleState.model
     local controlSeat = nil
+    local firstVehicleSeat = nil
+    local occupiedVehicleSeat = nil
+    local localOccupiedVehicleSeat = nil
 
     if seatPart:IsA("VehicleSeat") then
         controlSeat = seatPart
     elseif model then
-        controlSeat = model:FindFirstChildWhichIsA("VehicleSeat", true)
+        for _, descendant in ipairs(model:GetDescendants()) do
+            if descendant:IsA("VehicleSeat") then
+                firstVehicleSeat = firstVehicleSeat or descendant
+
+                local occupant = nil
+                pcall(function()
+                    occupant = descendant.Occupant
+                end)
+
+                if occupant then
+                    occupiedVehicleSeat = occupiedVehicleSeat or descendant
+                    if occupant == currentHumanoid then
+                        localOccupiedVehicleSeat = descendant
+                        break
+                    end
+                end
+            end
+        end
+
+        controlSeat = localOccupiedVehicleSeat
+            or occupiedVehicleSeat
+            or firstVehicleSeat
     end
 
     local isVehicle = controlSeat ~= nil or modelLooksLikeVehicle(model, seatPart)
@@ -2247,9 +2288,25 @@ local function setDetectedSeat(seatPart)
 
     vehicleState.controlSeat = controlSeat
 
-    local root = seatPart.AssemblyRootPart
-    if not root and controlSeat then
+    local driverHumanoid = nil
+    if controlSeat then
+        pcall(function()
+            driverHumanoid = controlSeat.Occupant
+        end)
+    end
+    vehicleState.driverHumanoid = driverHumanoid
+    vehicleState.isDriver =
+        controlSeat == seatPart
+        or (driverHumanoid ~= nil and driverHumanoid == currentHumanoid)
+
+    -- Prefer the actual control-seat assembly if present; otherwise use
+    -- the assembly containing the seat occupied by the local player.
+    local root = nil
+    if controlSeat then
         root = controlSeat.AssemblyRootPart
+    end
+    if not root then
+        root = seatPart.AssemblyRootPart
     end
     if not root and model then
         root = model.PrimaryPart or model:FindFirstChildWhichIsA("BasePart", true)
@@ -2292,9 +2349,25 @@ local function setDetectedSeat(seatPart)
     vehicleState.baseSpeed = math.max(1, baseSpeed)
     vehicleState.baseSpeedSource = speedSource or "estimated"
     vehicleState.baseSpeedIsEstimated = isEstimated
+
+    local facingPart = controlSeat or seatPart
+    local flatForward = Vector3.new(
+        facingPart.CFrame.LookVector.X,
+        0,
+        facingPart.CFrame.LookVector.Z
+    )
+    if flatForward.Magnitude > 0.01 then
+        vehicleState.lastForwardSpeed = root.AssemblyLinearVelocity:Dot(flatForward.Unit)
+    else
+        vehicleState.lastForwardSpeed = 0
+    end
 end
 
 local function applyVehicleSeatSettings()
+    if not vehicleState.isDriver then
+        return
+    end
+
     local seat = vehicleState.controlSeat
     local original = vehicleState.original
 
@@ -2339,16 +2412,14 @@ local function getVehicleThrottle()
                 throttle = controlSeat.Throttle
             end)
         end
-
-        -- Passenger seats may read the driver's VehicleSeat throttle, but
-        -- must not use the passenger's own W/S keys as a throttle fallback.
-        if vehicleState.seatPart ~= controlSeat then
-            return math.clamp(tonumber(throttle) or 0, -1, 1)
-        end
     end
 
-    -- Local keyboard fallback is only for the local driver/control seat,
-    -- or for custom vehicles that do not expose a VehicleSeat.
+    if not vehicleState.isDriver then
+        -- VehicleSeat throttle input from another player may not replicate.
+        -- Do not read this passenger's keyboard as if it were the driver's.
+        return math.clamp(tonumber(throttle) or 0, -1, 1)
+    end
+
     if math.abs(throttle) < 0.01 then
         if UserInputService:IsKeyDown(Enum.KeyCode.W)
             or UserInputService:IsKeyDown(Enum.KeyCode.Up) then
@@ -2419,12 +2490,21 @@ local function updateVehicleStatus()
     end
 
     if vehicleBoostEnabled then
-        vehicleStatus.Text = string.format(
-            "%s  |  +%d%%",
-            vehicleName,
-            boostPercent
-        )
-        vehicleStatus.TextColor3 = COLORS.green
+        if vehicleState.isDriver then
+            vehicleStatus.Text = string.format(
+                "%s  |  DRIVER  |  +%d%%",
+                vehicleName,
+                boostPercent
+            )
+            vehicleStatus.TextColor3 = COLORS.green
+        else
+            vehicleStatus.Text = string.format(
+                "%s  |  PASSENGER TRY  |  +%d%%",
+                vehicleName,
+                boostPercent
+            )
+            vehicleStatus.TextColor3 = COLORS.cyan
+        end
     else
         vehicleStatus.Text = vehicleName .. "  |  BOOST OFF"
         vehicleStatus.TextColor3 = COLORS.muted
@@ -2465,29 +2545,105 @@ local function updateVehicleBoost(deltaTime)
         return
     end
 
-    local throttle = getVehicleThrottle()
-
-    -- Critical release fix: zero throttle means zero added acceleration.
-    -- Do not turn existing vehicle momentum into a synthetic throttle input.
-    if math.abs(throttle) < 0.01 then
-        return
-    end
-
     local directionPart = vehicleState.controlSeat or seatPart
-    local velocity = root.AssemblyLinearVelocity
-    local forward = directionPart.CFrame.LookVector
+    local forward = Vector3.new(
+        directionPart.CFrame.LookVector.X,
+        0,
+        directionPart.CFrame.LookVector.Z
+    )
 
-    if forward.Magnitude < 0.001 then
+    if forward.Magnitude < 0.01 then
         return
     end
     forward = forward.Unit
 
+    local velocity = root.AssemblyLinearVelocity
     local forwardSpeed = velocity:Dot(forward)
+    local throttle = getVehicleThrottle()
     local targetSpeed = vehicleState.baseSpeed * (1 + boostPercent / 100)
-    local targetSignedSpeed = targetSpeed * throttle
+    local now = os.clock()
 
-    -- Faster ramp toward the displayed target maximum. This remains a
-    -- client-side assist and is subject to the game's network ownership.
+    if not vehicleState.isDriver and math.abs(throttle) < 0.01 then
+        -- Passenger path:
+        -- infer that the driver is accelerating from the vehicle's measured
+        -- forward-speed change. A small cooldown prevents the boost impulse
+        -- itself from being mistaken for fresh driver throttle next frame.
+        local previousSpeed = vehicleState.lastForwardSpeed
+        vehicleState.lastForwardSpeed = forwardSpeed
+
+        if not previousSpeed or deltaTime <= 0.001 then
+            return
+        end
+
+        local observedAcceleration = (forwardSpeed - previousSpeed) / deltaTime
+        local travelSign = 1
+
+        if math.abs(forwardSpeed) > 1 then
+            travelSign = forwardSpeed >= 0 and 1 or -1
+        elseif math.abs(observedAcceleration) > 1 then
+            travelSign = observedAcceleration >= 0 and 1 or -1
+        else
+            return
+        end
+
+        local accelerationAlongTravel = observedAcceleration * travelSign
+        if accelerationAlongTravel < 2.0 then
+            return
+        end
+
+        if now - (vehicleState.lastPassengerBoostAt or 0) < 0.28 then
+            return
+        end
+
+        local currentTravelSpeed = math.abs(forwardSpeed)
+        local remainingSpeed = targetSpeed - currentTravelSpeed
+        if remainingSpeed <= 0.05 then
+            return
+        end
+
+        -- Bounded impulse, not a continuous throttle. If the server or the
+        -- other driver's network ownership overrides this write, the client
+        -- cannot force the remote vehicle to accept it.
+        local boostImpulse = math.clamp(
+            accelerationAlongTravel * deltaTime
+                * (boostPercent / 100) * 4,
+            0.20,
+            1.25
+        )
+        local appliedDelta = math.min(remainingSpeed, boostImpulse)
+        if appliedDelta <= 0.01 then
+            return
+        end
+
+        local velocityBefore = velocity
+        local targetVelocity = velocityBefore + forward * (travelSign * appliedDelta)
+
+        local writeSucceeded = pcall(function()
+            root.AssemblyLinearVelocity = targetVelocity
+        end)
+
+        if writeSucceeded then
+            vehicleState.lastPassengerBoostAt = now
+            vehicleState.passengerBoostAttempts =
+                (vehicleState.passengerBoostAttempts or 0) + 1
+
+            -- Store the expected post-impulse speed. This avoids repeatedly
+            -- boosting our own last impulse if the driver has released input.
+            vehicleState.lastForwardSpeed = forwardSpeed
+                + (travelSign * appliedDelta)
+        end
+
+        vehicleState.lastSpeed = root.AssemblyLinearVelocity.Magnitude
+        return
+    end
+
+    -- Driver path: preserve the original direct throttle-based boost.
+    if math.abs(throttle) < 0.01 then
+        vehicleState.lastForwardSpeed = forwardSpeed
+        return
+    end
+
+    local targetSignedSpeed = targetSpeed * throttle
     local acceleration = math.max(220, vehicleState.baseSpeed * 4)
     local maxStep = acceleration * math.max(deltaTime, 0)
     local deltaSpeed = math.clamp(
@@ -2504,6 +2660,7 @@ local function updateVehicleBoost(deltaTime)
         end)
     end
 
+    vehicleState.lastForwardSpeed = forwardSpeed + deltaSpeed
     vehicleState.lastSpeed = root.AssemblyLinearVelocity.Magnitude
 end
 
@@ -2812,6 +2969,28 @@ local vehicleMonitorConnection = RunService.Heartbeat:Connect(function(deltaTime
             vehicleSettingsAccumulator = 0
             applyVehicleSeatSettings()
             updateVehicleStatus()
+        end
+
+        -- Refresh the occupied control-seat driver identity periodically.
+        if vehicleState.controlSeat and vehicleState.controlSeat.Parent then
+            local currentDriver = nil
+            pcall(function()
+                currentDriver = vehicleState.controlSeat.Occupant
+            end)
+
+            if currentDriver ~= vehicleState.driverHumanoid then
+                vehicleState.driverHumanoid = currentDriver
+                vehicleState.isDriver =
+                    vehicleState.controlSeat == vehicleState.seatPart
+                    or currentDriver == currentHumanoid
+                vehicleState.lastForwardSpeed = nil
+                vehicleState.lastPassengerBoostAt = 0
+                vehicleState.passengerBoostAttempts = 0
+                if vehicleState.isDriver then
+                    applyVehicleSeatSettings()
+                end
+                updateVehicleStatus()
+            end
         end
 
         updateVehicleBoost(deltaTime)
