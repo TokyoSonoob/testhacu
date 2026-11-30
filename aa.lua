@@ -1,5 +1,5 @@
 --[[
-    ARCEUS FLY - V3 MONSTER SCANNER + VEHICLE BOOST
+    ARCEUS FLY - V3 MONSTER SCANNER + VEHICLE BOOST 
 
     Install this single LocalScript in:
       StarterPlayer > StarterPlayerScripts
