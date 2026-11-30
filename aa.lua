@@ -1,7 +1,7 @@
---[[aaaaa
-    ARCEUS FLY V3 - FLY + VEHICLE BOOST V4
+--[[
+    ARCEUS FLY V3 - FLY + VEHICLE BOOST V7
     Single LocalScript. The interface contains only Fly and Vehicle Boost.
-   
+
     Install in StarterPlayer > StarterPlayerScripts.
 
     Fly:
@@ -11,6 +11,8 @@
       +/- buttons = flight speed level
 
     Vehicle Boost:
+      - Adds acceleration only while a real throttle input is active.
+      - Releasing throttle stops the LocalScript speed assist immediately.
       - Detects Humanoid.SeatPart and Humanoid.Seated state continuously.
       - Shows the detected vehicle/seat name even while Boost is OFF.
       - Boost slider: 0% to 300% EXTRA speed (100% = 2x the base target).
@@ -18,6 +20,12 @@
       - Client-simulated assembly: adds a smooth forward/reverse velocity assist.
       - Generic custom vehicle seats: attempts velocity assist when a vehicle-like
         model is detected and a valid unanchored assembly root is available.
+
+    Front Noclip:
+      - Temporarily disables only collidable BaseParts directly ahead.
+      - Uses horizontal forward probes; it does not disable floor collisions.
+      - Protects a part directly beneath the player/vehicle as ground support.
+      - Restores obstacles as soon as they leave the forward path.
       - Restores changed VehicleSeat properties on disable, dismount or respawn.
 
     LocalScript limitation:
@@ -1260,55 +1268,12 @@ vehicleState = {
 local vehicleStatusAccumulator = 0
 local vehicleSettingsAccumulator = 0
 
---// LOCAL NOCLIP ------------------------------------------------------------
+--// FRONT-ONLY LOCAL NOCLIP -----------------------------------------------
 local noclipEnabled = false
 local noclipAccumulator = 0
+-- Stores only world obstacles temporarily disabled by the forward probes.
+-- Character and vehicle parts are never globally made non-collidable.
 local noclipSaved = setmetatable({}, {__mode = "k"})
-
-local function setPartNoclip(part)
-    if not part:IsA("BasePart") then
-        return
-    end
-
-    if noclipSaved[part] == nil then
-        noclipSaved[part] = part.CanCollide
-    end
-
-    if part.CanCollide then
-        part.CanCollide = false
-    end
-end
-
-local function applyNoclipToContainer(container)
-    if not container then
-        return
-    end
-
-    if container:IsA("BasePart") then
-        setPartNoclip(container)
-    end
-
-    for _, descendant in ipairs(container:GetDescendants()) do
-        if descendant:IsA("BasePart") then
-            setPartNoclip(descendant)
-        end
-    end
-end
-
-local function restoreNoclipContainer(container)
-    if not container then
-        return
-    end
-
-    for part, originalCanCollide in pairs(noclipSaved) do
-        if part and part.Parent and part:IsDescendantOf(container) then
-            pcall(function()
-                part.CanCollide = originalCanCollide
-            end)
-            noclipSaved[part] = nil
-        end
-    end
-end
 
 local function restoreAllNoclip()
     for part, originalCanCollide in pairs(noclipSaved) do
@@ -1321,25 +1286,231 @@ local function restoreAllNoclip()
     end
 end
 
+local function horizontalUnit(vector)
+    local flat = Vector3.new(vector.X, 0, vector.Z)
+    if flat.Magnitude < 0.05 then
+        return nil
+    end
+    return flat.Unit
+end
+
+local function getNoclipProbeTarget()
+    -- Vehicle mode: probe in the direction the vehicle is actually moving.
+    if vehicleState.isVehicle and vehicleState.seatPart
+        and vehicleState.root and vehicleState.root.Parent then
+
+        local root = vehicleState.root
+        local model = vehicleState.model
+        local direction = horizontalUnit(root.AssemblyLinearVelocity)
+
+        -- If the vehicle is stationary against a wall, use the driver's
+        -- throttle direction so the front wall can still be probed.
+        if not direction then
+            local throttle = 0
+            local controlSeat = vehicleState.controlSeat
+
+            if controlSeat then
+                pcall(function()
+                    throttle = controlSeat.ThrottleFloat
+                end)
+                if math.abs(throttle) < 0.01 then
+                    pcall(function()
+                        throttle = controlSeat.Throttle
+                    end)
+                end
+            end
+
+            -- Keyboard fallback is allowed only when the local player is
+            -- actually in the control seat, or this vehicle has no VehicleSeat.
+            if math.abs(throttle) < 0.01
+                and (not controlSeat or controlSeat == vehicleState.seatPart) then
+                if UserInputService:IsKeyDown(Enum.KeyCode.W)
+                    or UserInputService:IsKeyDown(Enum.KeyCode.Up) then
+                    throttle = 1
+                elseif UserInputService:IsKeyDown(Enum.KeyCode.S)
+                    or UserInputService:IsKeyDown(Enum.KeyCode.Down) then
+                    throttle = -1
+                end
+            end
+
+            if math.abs(throttle) < 0.01 then
+                return nil
+            end
+
+            local facingPart = controlSeat or vehicleState.seatPart
+            direction = horizontalUnit(facingPart.CFrame.LookVector)
+            if direction and throttle < 0 then
+                direction = -direction
+            end
+        end
+
+        if not direction then
+            return nil
+        end
+
+        local boxCFrame = root.CFrame
+        local boxSize = root.Size
+        if model then
+            pcall(function()
+                boxCFrame, boxSize = model:GetBoundingBox()
+            end)
+        end
+
+        return root, model, direction, boxCFrame, boxSize, true
+    end
+
+    -- Character mode: only probe where the Humanoid is trying to move.
+    local root = currentRoot
+    local character = currentCharacter
+    local humanoid = currentHumanoid
+
+    if not root or not root.Parent or not character or not humanoid then
+        return nil
+    end
+
+    local direction = horizontalUnit(humanoid.MoveDirection)
+    if not direction then
+        return nil
+    end
+
+    local boxCFrame = root.CFrame
+    local boxSize = root.Size
+    pcall(function()
+        boxCFrame, boxSize = character:GetBoundingBox()
+    end)
+
+    return root, character, direction, boxCFrame, boxSize, false
+end
+
+local function isGroundSupportPart(part, root)
+    if not part or not part.Parent or not root or not root.Parent then
+        return false
+    end
+
+    -- If the probed part is also directly underneath the player/vehicle,
+    -- preserve it as ground even when its side face is hit by a forward ray.
+    local localPosition
+    local ok = pcall(function()
+        localPosition = part.CFrame:PointToObjectSpace(root.Position)
+    end)
+    if not ok or not localPosition then
+        return false
+    end
+
+    local halfSize = part.Size * 0.5
+    return localPosition.Y >= (halfSize.Y - 0.2)
+        and math.abs(localPosition.X) <= halfSize.X
+        and math.abs(localPosition.Z) <= halfSize.Z
+end
+
 local function updateNoclip()
     if not noclipEnabled then
         return
     end
 
-    applyNoclipToContainer(currentCharacter)
+    local root, container, direction, boxCFrame, boxSize, isVehicle =
+        getNoclipProbeTarget()
 
-    if vehicleState.isVehicle and vehicleState.model then
-        applyNoclipToContainer(vehicleState.model)
+    -- No movement means no wall is temporarily disabled. This also restores
+    -- every previous wall when the player releases movement.
+    if not root or not direction or not boxCFrame or not boxSize then
+        restoreAllNoclip()
+        return
+    end
+
+    local exclude = {}
+    if currentCharacter then
+        table.insert(exclude, currentCharacter)
+    end
+    if container and container ~= currentCharacter then
+        table.insert(exclude, container)
+    end
+    if vehicleState.seatPart then
+        table.insert(exclude, vehicleState.seatPart)
+    end
+    if vehicleState.root then
+        table.insert(exclude, vehicleState.root)
+    end
+
+    local raycastParams = RaycastParams.new()
+    raycastParams.FilterType = Enum.RaycastFilterType.Exclude
+    raycastParams.FilterDescendantsInstances = exclude
+    raycastParams.IgnoreWater = true
+
+    local right = Vector3.new(-direction.Z, 0, direction.X)
+    local frontExtent =
+        math.abs(direction:Dot(boxCFrame.RightVector)) * boxSize.X * 0.5
+        + math.abs(direction:Dot(boxCFrame.LookVector)) * boxSize.Z * 0.5
+
+    local sideExtent =
+        math.abs(right:Dot(boxCFrame.RightVector)) * boxSize.X * 0.5
+        + math.abs(right:Dot(boxCFrame.LookVector)) * boxSize.Z * 0.5
+
+    local sideOffset = math.clamp(sideExtent * 0.55, 0.3, 3.0)
+    local verticalOffset = math.clamp(boxSize.Y * 0.18, 0.25, 0.8)
+    local sideSamples = {-sideOffset, 0, sideOffset}
+    local heightSamples = {-verticalOffset, 0, verticalOffset}
+    local probeLength = isVehicle and 4.0 or 3.0
+
+    -- Begin just inside the front edge, then cast straight forward.
+    -- There are no downward rays, so the ground/floor remains collidable.
+    local frontStart = boxCFrame.Position
+        + direction * math.max(0, frontExtent - 0.35)
+
+    local seenParts = {}
+
+    for _, side in ipairs(sideSamples) do
+        for _, height in ipairs(heightSamples) do
+            local origin = frontStart
+                + right * side
+                + Vector3.new(0, height, 0)
+
+            local result = workspace:Raycast(
+                origin,
+                direction * probeLength,
+                raycastParams
+            )
+
+            if result then
+                local hitPart = result.Instance
+                if hitPart and hitPart:IsA("BasePart")
+                    and not isGroundSupportPart(hitPart, root) then
+                    if noclipSaved[hitPart] ~= nil then
+                        -- Keep a previously disabled wall disabled while it
+                        -- remains directly in front of the moving assembly.
+                        seenParts[hitPart] = true
+                    elseif hitPart.CanCollide then
+                        noclipSaved[hitPart] = hitPart.CanCollide
+                        seenParts[hitPart] = true
+                        pcall(function()
+                            hitPart.CanCollide = false
+                        end)
+                    end
+                end
+            end
+        end
+    end
+
+    -- Restore walls that are no longer in the forward path.
+    for part, originalCanCollide in pairs(noclipSaved) do
+        if not seenParts[part] then
+            if part and part.Parent then
+                pcall(function()
+                    part.CanCollide = originalCanCollide
+                end)
+            end
+            noclipSaved[part] = nil
+        end
     end
 end
 
 local function updateNoclipButton()
     if noclipEnabled then
-        noclipButton.Text = "NOCLIP  •  ON"
+        noclipButton.Text = "FRONT NOCLIP  •  ON"
         noclipButton.TextColor3 = COLORS.green
         noclipButton.BackgroundColor3 = Color3.fromRGB(37, 78, 67)
     else
-        noclipButton.Text = "NOCLIP  •  OFF"
+        noclipButton.Text = "FRONT NOCLIP  •  OFF"
         noclipButton.TextColor3 = COLORS.text
         noclipButton.BackgroundColor3 = COLORS.button
     end
@@ -1623,8 +1794,16 @@ local function getVehicleThrottle()
                 throttle = controlSeat.Throttle
             end)
         end
+
+        -- Passenger seats may read the driver's VehicleSeat throttle, but
+        -- must not use the passenger's own W/S keys as a throttle fallback.
+        if vehicleState.seatPart ~= controlSeat then
+            return math.clamp(tonumber(throttle) or 0, -1, 1)
+        end
     end
 
+    -- Local keyboard fallback is only for the local driver/control seat,
+    -- or for custom vehicles that do not expose a VehicleSeat.
     if math.abs(throttle) < 0.01 then
         if UserInputService:IsKeyDown(Enum.KeyCode.W)
             or UserInputService:IsKeyDown(Enum.KeyCode.Up) then
@@ -1741,24 +1920,21 @@ local function updateVehicleBoost(deltaTime)
     end
 
     local throttle = getVehicleThrottle()
+
+    -- Critical release fix: zero throttle means zero added acceleration.
+    -- Do not turn existing vehicle momentum into a synthetic throttle input.
+    if math.abs(throttle) < 0.01 then
+        return
+    end
+
     local directionPart = vehicleState.controlSeat or seatPart
     local velocity = root.AssemblyLinearVelocity
     local forward = directionPart.CFrame.LookVector
 
-    if math.abs(throttle) < 0.01 then
-        -- Passenger seat: when another player is driving, follow the vehicle's
-        -- actual travel direction and boost the moving assembly locally.
-        local currentMagnitude = velocity.Magnitude
-        if currentMagnitude < 1 then
-            return
-        end
-        forward = velocity.Unit
-        throttle = 1
-    elseif forward.Magnitude > 0.001 then
-        forward = forward.Unit
-    else
+    if forward.Magnitude < 0.001 then
         return
     end
+    forward = forward.Unit
 
     local forwardSpeed = velocity:Dot(forward)
     local targetSpeed = vehicleState.baseSpeed * (1 + boostPercent / 100)
@@ -1857,7 +2033,7 @@ local function refreshDetectedSeat(seatPart)
         local newVehicleModel = seatPart and seatPart:FindFirstAncestorOfClass("Model")
 
         if noclipEnabled and oldVehicleModel and oldVehicleModel ~= newVehicleModel then
-            restoreNoclipContainer(oldVehicleModel)
+            restoreAllNoclip()
         end
 
         if flight.active and flight.vehicleMode then
@@ -1925,10 +2101,10 @@ local function setCharacter(character)
     stopFlight()
     if noclipEnabled then
         if currentCharacter then
-            restoreNoclipContainer(currentCharacter)
+            restoreAllNoclip()
         end
         if vehicleState and vehicleState.model then
-            restoreNoclipContainer(vehicleState.model)
+            restoreAllNoclip()
         end
     end
 
@@ -1967,10 +2143,10 @@ local function setCharacter(character)
         stopFlight()
         if noclipEnabled then
             if currentCharacter then
-                restoreNoclipContainer(currentCharacter)
+                restoreAllNoclip()
             end
             if vehicleState and vehicleState.model then
-                restoreNoclipContainer(vehicleState.model)
+                restoreAllNoclip()
             end
         end
         restoreDetectedVehicle()
@@ -1989,9 +2165,9 @@ local characterRemovingConnection = player.CharacterRemoving:Connect(function(ch
     if character == currentCharacter then
         stopFlight()
         if noclipEnabled then
-            restoreNoclipContainer(character)
+            restoreAllNoclip()
             if vehicleState and vehicleState.model then
-                restoreNoclipContainer(vehicleState.model)
+                restoreAllNoclip()
             end
         end
         restoreDetectedVehicle()
@@ -2038,7 +2214,7 @@ local vehicleMonitorConnection = RunService.Heartbeat:Connect(function(deltaTime
 
     if noclipEnabled then
         noclipAccumulator += deltaTime
-        if noclipAccumulator >= 0.2 then
+        if noclipAccumulator >= 0.1 then
             noclipAccumulator = 0
             updateNoclip()
         end
