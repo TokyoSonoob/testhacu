@@ -1,5 +1,5 @@
 --[[
-    ARCEUS FLY V3 - FLY + VEHICLE BOOST V14 
+    ARCEUS FLY V3 - FLY + VEHICLE BOOST V15
     Single LocalScript with Fly, Vehicle Boost, Noclip, OnWater, Friend Finder and My Vehicles.
 
     Install in StarterPlayer > StarterPlayerScripts.
@@ -27,10 +27,9 @@
 
     My Vehicles:
       - Records vehicles only when the local player is verified in a driver seat.
-      - Keeps up to 30 driven vehicles for the current session.
-      - Stores a local snapshot for models with up to 1200 descendants.
-      - COPY destroys this script's previous clone for the selected vehicle,
-        then creates a fresh client-only local clone; it is not a server respawn.
+      - Keeps references to up to 30 original driven vehicles for this session.
+      - WARP moves the original model near the local player; it never clones it.
+      - A vehicle removed by the server cannot be restored by this LocalScript.
 
     Front Noclip:
       - Uses body/front overlap checks plus a vehicle-sized forward sweep.
@@ -708,7 +707,7 @@ vehicleHistoryHint.BackgroundTransparency = 1
 vehicleHistoryHint.Position = UDim2.fromOffset(10, 283)
 vehicleHistoryHint.Size = UDim2.fromOffset(260, 22)
 vehicleHistoryHint.Font = Enum.Font.GothamMedium
-vehicleHistoryHint.Text = "LOCAL COPY IS ONLY VISIBLE ON THIS CLIENT"
+vehicleHistoryHint.Text = "WARPS THE ORIGINAL VEHICLE IF IT STILL EXISTS"
 vehicleHistoryHint.TextColor3 = COLORS.muted
 vehicleHistoryHint.TextSize = 7
 vehicleHistoryHint.TextWrapped = true
@@ -2316,90 +2315,23 @@ local function modelLooksLikeVehicle(model, seatPart)
 end
 
 local MAX_VEHICLE_HISTORY = 30
-local MAX_SNAPSHOT_DESCENDANTS = 1200
 
-local function createVehicleSnapshot(model)
-    if not model or not model:IsA("Model") or not model.Parent then
-        return nil, "MODEL UNAVAILABLE"
+local function isVehicleModelInWorld(model)
+    if not model or not model:IsA("Model") then
+        return false
     end
 
-    local okDescendants, descendants = pcall(function()
-        return model:GetDescendants()
-    end)
-    if not okDescendants or not descendants then
-        return nil, "CANNOT READ MODEL"
-    end
-
-    if #descendants > MAX_SNAPSHOT_DESCENDANTS then
-        return nil, "MODEL TOO LARGE"
-    end
-
-    local archivableStates = {}
-
-    local function temporarilyEnableArchivable(instance)
-        local ok, previous = pcall(function()
-            return instance.Archivable
-        end)
-        if ok then
-            table.insert(archivableStates, {
-                instance = instance,
-                value = previous,
-            })
-            pcall(function()
-                instance.Archivable = true
-            end)
-        end
-    end
-
-    temporarilyEnableArchivable(model)
-    for _, descendant in ipairs(descendants) do
-        temporarilyEnableArchivable(descendant)
-    end
-
-    local cloneOk, snapshot = pcall(function()
-        return model:Clone()
+    local ok, isInWorld = pcall(function()
+        return model:IsDescendantOf(workspace)
     end)
 
-    for index = #archivableStates, 1, -1 do
-        local state = archivableStates[index]
-        pcall(function()
-            if state.instance and state.instance.Parent then
-                state.instance.Archivable = state.value
-            end
-        end)
-    end
-
-    if not cloneOk or not snapshot or not snapshot:IsA("Model") then
-        if snapshot then
-            pcall(function()
-                snapshot:Destroy()
-            end)
-        end
-        return nil, "COPY FAILED"
-    end
-
-    snapshot.Name = model.Name .. "_ArceusSnapshot"
-    snapshot.Parent = nil
-    return snapshot, "READY"
+    return ok and isInWorld == true
 end
 
-local function destroyVehicleHistoryEntry(entry)
-    if not entry then
-        return
-    end
-
-    if entry.localCopy then
-        pcall(function()
-            entry.localCopy:Destroy()
-        end)
-        entry.localCopy = nil
-    end
-
-    if entry.snapshot then
-        pcall(function()
-            entry.snapshot:Destroy()
-        end)
-        entry.snapshot = nil
+-- Release this script's reference only. Never destroy the original vehicle.
+local function releaseVehicleHistoryEntry(entry)
+    if entry then
+        entry.model = nil
     end
 end
 
@@ -2411,59 +2343,76 @@ local function clearVehicleHistoryRows()
     end
 end
 
-local function spawnLocalVehicleCopy(entry)
-    if not entry or not entry.snapshot then
-        return false, "NO SAVED COPY"
+local function warpOriginalVehicle(entry)
+    if not entry or not entry.model then
+        return false, "ORIGINAL VEHICLE UNAVAILABLE"
     end
 
-    -- Always remove the previous local copy before creating a fresh one.
-    -- This affects only copies created by this LocalScript, never the original.
-    if entry.localCopy then
+    local model = entry.model
+    if not isVehicleModelInWorld(model) then
+        return false, "ORIGINAL REMOVED FROM WORLD"
+    end
+
+    if not currentRoot or not currentRoot.Parent then
+        return false, "CHARACTER NOT READY"
+    end
+
+    -- Do not move a vehicle while the local player is already inside it.
+    local localSeat = currentHumanoid and currentHumanoid.SeatPart
+    if localSeat then
+        local isAlreadyInside = false
         pcall(function()
-            entry.localCopy:Destroy()
+            isAlreadyInside = localSeat:IsDescendantOf(model)
         end)
-        entry.localCopy = nil
-    end
-
-    local targetCFrame
-    if currentRoot and currentRoot.Parent then
-        targetCFrame = currentRoot.CFrame * CFrame.new(0, 0, -18)
-    else
-        local pivotOk, savedPivot = pcall(function()
-            return entry.snapshot:GetPivot()
-        end)
-        if not pivotOk then
-            return false, "SAVED POSITION UNAVAILABLE"
+        if isAlreadyInside then
+            return false, "ALREADY IN THIS VEHICLE"
         end
-        targetCFrame = savedPivot
     end
 
-    local cloneOk, clone = pcall(function()
-        return entry.snapshot:Clone()
+    -- Avoid dragging a vehicle away while another player or NPC is using it.
+    local descendantsOk, descendants = pcall(function()
+        return model:GetDescendants()
     end)
-    if not cloneOk or not clone or not clone:IsA("Model") then
-        return false, "COPY FAILED"
+    if not descendantsOk or not descendants then
+        return false, "CANNOT INSPECT VEHICLE"
     end
 
-    clone.Name = entry.name .. "_LOCAL_COPY"
-    pcall(function()
-        clone:SetAttribute("ArceusLocalVehicleCopy", true)
-    end)
+    for _, descendant in ipairs(descendants) do
+        if descendant:IsA("Seat") or descendant:IsA("VehicleSeat") then
+            local occupant = nil
+            pcall(function()
+                occupant = descendant.Occupant
+            end)
 
-    local parentOk = pcall(function()
-        clone.Parent = workspace
-        clone:PivotTo(targetCFrame)
-    end)
-
-    if not parentOk then
-        pcall(function()
-            clone:Destroy()
-        end)
-        return false, "SPAWN FAILED"
+            if occupant and occupant ~= currentHumanoid then
+                return false, "VEHICLE IS OCCUPIED"
+            end
+        end
     end
 
-    entry.localCopy = clone
-    return true, "FRESH LOCAL COPY CREATED"
+    local pivotOk, originalPivot = pcall(function()
+        return model:GetPivot()
+    end)
+    if not pivotOk then
+        return false, "CANNOT READ VEHICLE POSITION"
+    end
+
+    -- Place the original vehicle in front of the character while preserving
+    -- the vehicle's current rotation.
+    local targetFrame = currentRoot.CFrame * CFrame.new(0, 2, -22)
+    local preservedRotation = originalPivot - originalPivot.Position
+    local destination = CFrame.new(targetFrame.Position) * preservedRotation
+
+    local moved, moveError = pcall(function()
+        model:PivotTo(destination)
+    end)
+
+    if not moved then
+        return false, "WARP FAILED"
+    end
+
+    entry.lastWarpAt = os.time()
+    return true, "WARP REQUESTED"
 end
 
 local function refreshVehicleHistoryList()
@@ -2491,6 +2440,7 @@ local function refreshVehicleHistoryList()
 
     for index, entry in ipairs(vehicleHistoryEntries) do
         local capturedEntry = entry
+        local originalAvailable = isVehicleModelInWorld(capturedEntry.model)
 
         local row = Instance.new("Frame")
         row.Name = "VehicleRow_" .. tostring(index)
@@ -2528,48 +2478,46 @@ local function refreshVehicleHistoryList()
         stateLabel.ZIndex = 33
         stateLabel.Parent = row
 
-        local originalAlive = capturedEntry.model
-            and capturedEntry.model.Parent ~= nil
-        if capturedEntry.snapshot then
-            stateLabel.Text = originalAlive and "DRIVEN / ORIGINAL LIVE"
-                or "DRIVEN / SAVED COPY READY"
+        if originalAvailable then
+            stateLabel.Text = "DRIVEN / ORIGINAL AVAILABLE"
             stateLabel.TextColor3 = COLORS.green
         else
-            stateLabel.Text = "DRIVEN / " .. (capturedEntry.snapshotStatus or "NO COPY")
+            stateLabel.Text = "DRIVEN / ORIGINAL UNAVAILABLE"
             stateLabel.TextColor3 = COLORS.muted
         end
 
-        local copyButton = Instance.new("TextButton")
-        copyButton.Name = "LocalCopy"
-        copyButton.Position = UDim2.fromOffset(178, 7)
-        copyButton.Size = UDim2.fromOffset(77, 29)
-        copyButton.BackgroundColor3 = capturedEntry.snapshot
+        local warpButton = Instance.new("TextButton")
+        warpButton.Name = "WarpOriginal"
+        warpButton.Position = UDim2.fromOffset(178, 7)
+        warpButton.Size = UDim2.fromOffset(77, 29)
+        warpButton.BackgroundColor3 = originalAvailable
             and COLORS.activeBlue or COLORS.disabled
-        copyButton.BorderSizePixel = 0
-        copyButton.AutoButtonColor = false
-        copyButton.Font = Enum.Font.GothamBold
-        copyButton.Text = capturedEntry.snapshot and "COPY"
-            or "N/A"
-        copyButton.TextColor3 = capturedEntry.snapshot
+        warpButton.BorderSizePixel = 0
+        warpButton.AutoButtonColor = false
+        warpButton.Font = Enum.Font.GothamBold
+        warpButton.Text = originalAvailable and "WARP" or "N/A"
+        warpButton.TextColor3 = originalAvailable
             and COLORS.cyan or COLORS.muted
-        copyButton.TextSize = 8
-        copyButton.ZIndex = 33
-        copyButton.Parent = row
-        addCorner(copyButton, 7)
+        warpButton.TextSize = 8
+        warpButton.ZIndex = 33
+        warpButton.Parent = row
+        addCorner(warpButton, 7)
 
-        copyButton.Activated:Connect(function()
-            local success, message = spawnLocalVehicleCopy(capturedEntry)
-            copyButton.Text = success and "READY" or "N/A"
+        warpButton.Activated:Connect(function()
+            local success, message = warpOriginalVehicle(capturedEntry)
             if success then
-                copyButton.Text = "COPY"
-                copyButton.BackgroundColor3 = COLORS.activeGreen
-                copyButton.TextColor3 = COLORS.green
-                stateLabel.Text = "FRESH LOCAL COPY / CLIENT ONLY"
-                stateLabel.TextColor3 = COLORS.cyan
+                warpButton.Text = "SENT"
+                warpButton.BackgroundColor3 = COLORS.activeGreen
+                warpButton.TextColor3 = COLORS.green
+                stateLabel.Text = "ORIGINAL VEHICLE / WARP REQUESTED"
+                stateLabel.TextColor3 = COLORS.green
             else
-                copyButton.BackgroundColor3 = COLORS.disabled
-                copyButton.TextColor3 = COLORS.muted
+                warpButton.Text = isVehicleModelInWorld(capturedEntry.model)
+                    and "RETRY" or "N/A"
+                warpButton.BackgroundColor3 = COLORS.disabled
+                warpButton.TextColor3 = COLORS.muted
                 stateLabel.Text = message
+                stateLabel.TextColor3 = COLORS.red
             end
         end)
     end
@@ -2584,28 +2532,20 @@ local function recordDrivenVehicle(model, seatPart, controlSeat)
     if existing then
         existing.lastDrivenAt = os.time()
         existing.seatName = seatPart and seatPart.Name or existing.seatName
-        if not existing.snapshot then
-            local snapshot, status = createVehicleSnapshot(model)
-            existing.snapshot = snapshot
-            existing.snapshotStatus = status
-        end
         if vehicleHistoryPanel.Visible then
             refreshVehicleHistoryList()
         end
         return
     end
 
-    local snapshot, snapshotStatus = createVehicleSnapshot(model)
     local entry = {
         model = model,
         name = getModelName(seatPart, model),
         seatName = seatPart and seatPart.Name or "Seat",
         controlSeatName = controlSeat and controlSeat.Name or "Custom",
-        snapshot = snapshot,
-        snapshotStatus = snapshotStatus,
-        localCopy = nil,
         firstDrivenAt = os.time(),
         lastDrivenAt = os.time(),
+        lastWarpAt = nil,
     }
 
     table.insert(vehicleHistoryEntries, 1, entry)
@@ -2616,7 +2556,7 @@ local function recordDrivenVehicle(model, seatPart, controlSeat)
         if removed and removed.model then
             vehicleHistoryByModel[removed.model] = nil
         end
-        destroyVehicleHistoryEntry(removed)
+        releaseVehicleHistoryEntry(removed)
     end
 
     if vehicleHistoryPanel.Visible then
@@ -3528,7 +3468,7 @@ local function cleanup(fromGui)
     vehicleHistoryPanel.Visible = false
 
     for _, entry in ipairs(vehicleHistoryEntries) do
-        destroyVehicleHistoryEntry(entry)
+        releaseVehicleHistoryEntry(entry)
     end
     table.clear(vehicleHistoryEntries)
     table.clear(vehicleHistoryByModel)
