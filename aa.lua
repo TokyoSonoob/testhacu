@@ -73,7 +73,7 @@ frame.Active = true
 frame.BackgroundColor3 = COLORS.panel
 frame.BorderSizePixel = 0
 frame.Position = UDim2.new(0.08, 0, 0.30, 0)
-frame.Size = UDim2.fromOffset(306, 335)
+frame.Size = UDim2.fromOffset(306, 415)
 frame.ClipsDescendants = true
 frame.Parent = gui
 
@@ -244,9 +244,27 @@ speedUnit.TextColor3 = COLORS.muted
 speedUnit.TextSize = 9
 speedUnit.Parent = body
 
+local upButton = makeButton(
+    "AscendButton",
+    "▲  UP",
+    UDim2.fromOffset(13, 105),
+    UDim2.fromOffset(136, 32),
+    COLORS.button
+)
+upButton.TextSize = 10
+
+local downButton = makeButton(
+    "DescendButton",
+    "▼  DOWN",
+    UDim2.fromOffset(157, 105),
+    UDim2.fromOffset(136, 32),
+    COLORS.button
+)
+downButton.TextSize = 10
+
 local separator = Instance.new("Frame")
 separator.Name = "Separator"
-separator.Position = UDim2.fromOffset(13, 108)
+separator.Position = UDim2.fromOffset(13, 146)
 separator.Size = UDim2.fromOffset(280, 1)
 separator.BackgroundColor3 = COLORS.purpleDark
 separator.BackgroundTransparency = 0.35
@@ -256,7 +274,7 @@ separator.Parent = body
 local vehicleTitle = Instance.new("TextLabel")
 vehicleTitle.Name = "VehicleTitle"
 vehicleTitle.BackgroundTransparency = 1
-vehicleTitle.Position = UDim2.fromOffset(15, 116)
+vehicleTitle.Position = UDim2.fromOffset(15, 154)
 vehicleTitle.Size = UDim2.fromOffset(276, 17)
 vehicleTitle.Font = Enum.Font.GothamBold
 vehicleTitle.Text = "VEHICLE BOOST"
@@ -269,8 +287,8 @@ local vehicleStatus = Instance.new("TextLabel")
 vehicleStatus.Name = "VehicleStatus"
 vehicleStatus.BackgroundColor3 = COLORS.panelInner
 vehicleStatus.BorderSizePixel = 0
-vehicleStatus.Position = UDim2.fromOffset(13, 137)
-vehicleStatus.Size = UDim2.fromOffset(280, 32)
+vehicleStatus.Position = UDim2.fromOffset(13, 175)
+vehicleStatus.Size = UDim2.fromOffset(280, 28)
 vehicleStatus.Font = Enum.Font.GothamMedium
 vehicleStatus.Text = "NOT DRIVING  •  ENTER A VEHICLE"
 vehicleStatus.TextColor3 = COLORS.muted
@@ -279,10 +297,26 @@ vehicleStatus.TextWrapped = true
 vehicleStatus.Parent = body
 addCorner(vehicleStatus, 8)
 
+local vehicleSpeedStatus = Instance.new("TextLabel")
+vehicleSpeedStatus.Name = "VehicleSpeedStatus"
+vehicleSpeedStatus.BackgroundColor3 = COLORS.panelInner
+vehicleSpeedStatus.BorderSizePixel = 0
+vehicleSpeedStatus.Position = UDim2.fromOffset(13, 208)
+vehicleSpeedStatus.Size = UDim2.fromOffset(280, 38)
+vehicleSpeedStatus.Font = Enum.Font.GothamMedium
+vehicleSpeedStatus.Text = "SPEED: -- studs/s  |  -- km/h\nMAX TARGET: -- studs/s  |  -- km/h"
+vehicleSpeedStatus.TextColor3 = COLORS.text
+vehicleSpeedStatus.TextSize = 8
+vehicleSpeedStatus.TextXAlignment = Enum.TextXAlignment.Left
+vehicleSpeedStatus.TextYAlignment = Enum.TextYAlignment.Center
+vehicleSpeedStatus.TextWrapped = true
+vehicleSpeedStatus.Parent = body
+addCorner(vehicleSpeedStatus, 8)
+
 local boostValueLabel = Instance.new("TextLabel")
 boostValueLabel.Name = "BoostValue"
 boostValueLabel.BackgroundTransparency = 1
-boostValueLabel.Position = UDim2.fromOffset(15, 176)
+boostValueLabel.Position = UDim2.fromOffset(15, 252)
 boostValueLabel.Size = UDim2.fromOffset(276, 18)
 boostValueLabel.Font = Enum.Font.GothamBold
 boostValueLabel.Text = "BOOST POWER  +100%"
@@ -294,7 +328,7 @@ boostValueLabel.Parent = body
 local boostTrack = Instance.new("Frame")
 boostTrack.Name = "BoostSlider"
 boostTrack.Active = true
-boostTrack.Position = UDim2.fromOffset(17, 203)
+boostTrack.Position = UDim2.fromOffset(17, 275)
 boostTrack.Size = UDim2.fromOffset(272, 9)
 boostTrack.BackgroundColor3 = Color3.fromRGB(54, 51, 75)
 boostTrack.BorderSizePixel = 0
@@ -322,7 +356,7 @@ addStroke(boostKnob, COLORS.purple, 0.1)
 
 local boostMinLabel = Instance.new("TextLabel")
 boostMinLabel.BackgroundTransparency = 1
-boostMinLabel.Position = UDim2.fromOffset(15, 214)
+boostMinLabel.Position = UDim2.fromOffset(15, 287)
 boostMinLabel.Size = UDim2.fromOffset(45, 13)
 boostMinLabel.Font = Enum.Font.GothamMedium
 boostMinLabel.Text = "0%"
@@ -333,7 +367,7 @@ boostMinLabel.Parent = body
 
 local boostMaxLabel = Instance.new("TextLabel")
 boostMaxLabel.BackgroundTransparency = 1
-boostMaxLabel.Position = UDim2.fromOffset(245, 214)
+boostMaxLabel.Position = UDim2.fromOffset(245, 287)
 boostMaxLabel.Size = UDim2.fromOffset(46, 13)
 boostMaxLabel.Font = Enum.Font.GothamMedium
 boostMaxLabel.Text = "300%"
@@ -345,8 +379,8 @@ boostMaxLabel.Parent = body
 local vehicleButton = makeButton(
     "VehicleBoostToggle",
     "VEHICLE BOOST  •  OFF",
-    UDim2.fromOffset(13, 237),
-    UDim2.fromOffset(280, 39),
+    UDim2.fromOffset(13, 308),
+    UDim2.fromOffset(280, 37),
     COLORS.button
 )
 
@@ -354,10 +388,10 @@ local hint = Instance.new("TextLabel")
 hint.Name = "Hint"
 hint.BackgroundColor3 = COLORS.panelInner
 hint.BorderSizePixel = 0
-hint.Position = UDim2.fromOffset(13, 283)
-hint.Size = UDim2.fromOffset(280, 20)
+hint.Position = UDim2.fromOffset(13, 352)
+hint.Size = UDim2.fromOffset(280, 18)
 hint.Font = Enum.Font.GothamMedium
-hint.Text = "WASD MOVE  •  SPACE UP  •  CTRL DOWN"
+hint.Text = "WASD MOVE  •  ▲ UP / ▼ DOWN  •  +/- SPEED"
 hint.TextColor3 = COLORS.muted
 hint.TextSize = 8
 hint.Parent = body
@@ -365,7 +399,7 @@ addCorner(hint, 8)
 
 --// COLLAPSE / EXPAND --------------------------------------------------------
 local expanded = true
-local expandedSize = UDim2.fromOffset(306, 335)
+local expandedSize = UDim2.fromOffset(306, 415)
 local collapsedSize = UDim2.fromOffset(306, 43)
 local collapseTween
 
@@ -452,6 +486,8 @@ local currentRoot = nil
 local diedConnection = nil
 local seatedConnection = nil
 local keyState = {}
+local guiAscendHeld = false
+local guiDescendHeld = false
 
 local flight = {
     active = false,
@@ -467,6 +503,39 @@ local flight = {
     alignOrientation = nil,
     heartbeatConnection = nil,
 }
+
+local function isPressInput(input)
+    return input.UserInputType == Enum.UserInputType.MouseButton1
+        or input.UserInputType == Enum.UserInputType.Touch
+end
+
+upButton.InputBegan:Connect(function(input)
+    if isPressInput(input) then
+        guiAscendHeld = true
+        upButton.BackgroundColor3 = COLORS.purpleDark
+    end
+end)
+
+upButton.InputEnded:Connect(function(input)
+    if isPressInput(input) then
+        guiAscendHeld = false
+        upButton.BackgroundColor3 = COLORS.button
+    end
+end)
+
+downButton.InputBegan:Connect(function(input)
+    if isPressInput(input) then
+        guiDescendHeld = true
+        downButton.BackgroundColor3 = COLORS.purpleDark
+    end
+end)
+
+downButton.InputEnded:Connect(function(input)
+    if isPressInput(input) then
+        guiDescendHeld = false
+        downButton.BackgroundColor3 = COLORS.button
+    end
+end)
 
 local function getFlightSpeed()
     return 16 + ((speedLevel - 1) * 8)
@@ -490,6 +559,8 @@ end
 
 local function clearKeyState()
     table.clear(keyState)
+    guiAscendHeld = false
+    guiDescendHeld = false
 end
 
 local function stopFlight()
@@ -594,10 +665,10 @@ local function getMovementDirection(camera)
     if keyState[Enum.KeyCode.A] then
         direction -= flatRight
     end
-    if keyState[Enum.KeyCode.Space] then
+    if keyState[Enum.KeyCode.Space] or guiAscendHeld then
         direction += Vector3.yAxis
     end
-    if keyState[Enum.KeyCode.LeftControl] then
+    if keyState[Enum.KeyCode.LeftControl] or guiDescendHeld then
         direction -= Vector3.yAxis
     end
 
@@ -744,6 +815,8 @@ local vehicleState = {
     isCustom = false,
     original = nil,
     baseSpeed = 50,
+    baseSpeedSource = "estimated",
+    baseSpeedIsEstimated = true,
     lastSpeed = 0,
 }
 
@@ -777,6 +850,8 @@ local function restoreVehicleTuning()
     vehicleState.original = nil
     vehicleState.root = nil
     vehicleState.baseSpeed = 50
+    vehicleState.baseSpeedSource = "estimated"
+    vehicleState.baseSpeedIsEstimated = true
     vehicleState.isVehicle = false
     vehicleState.isCustom = false
 end
@@ -849,7 +924,7 @@ local function readNumericVehicleSpeed(model, seatPart, controlSeat)
             return controlSeat.MaxSpeed
         end)
         if ok and typeof(value) == "number" and value > 0 then
-            return value
+            return value, "VehicleSeat.MaxSpeed"
         end
     end
 
@@ -860,7 +935,7 @@ local function readNumericVehicleSpeed(model, seatPart, controlSeat)
                 return object:GetAttribute("MaxSpeed")
             end)
             if ok and typeof(value) == "number" and value > 0 then
-                return value
+                return value, "MaxSpeed attribute"
             end
         end
     end
@@ -871,7 +946,7 @@ local function readNumericVehicleSpeed(model, seatPart, controlSeat)
                 local valueName = string.lower(descendant.Name)
                 if (valueName == "maxspeed" or valueName == "maxvelocity"
                     or valueName == "speedlimit") and descendant.Value > 0 then
-                    return descendant.Value
+                    return descendant.Value, descendant.Name
                 end
             end
         end
@@ -940,12 +1015,15 @@ local function setDetectedSeat(seatPart)
 
     vehicleState.root = root
 
-    local baseSpeed = readNumericVehicleSpeed(model, seatPart, controlSeat)
+    local baseSpeed, speedSource = readNumericVehicleSpeed(model, seatPart, controlSeat)
+    local isEstimated = false
+
     if not baseSpeed or baseSpeed <= 0 then
         local currentSpeed = root.AssemblyLinearVelocity.Magnitude
         baseSpeed = math.max(40, currentSpeed)
+        speedSource = "estimated from current vehicle speed"
+        isEstimated = true
     end
-    vehicleState.baseSpeed = baseSpeed
 
     if controlSeat then
         local ok, original = pcall(function()
@@ -958,9 +1036,17 @@ local function setDetectedSeat(seatPart)
 
         if ok and original then
             vehicleState.original = original
-            vehicleState.baseSpeed = math.max(1, original.MaxSpeed, baseSpeed)
+            if typeof(original.MaxSpeed) == "number" and original.MaxSpeed > 0 then
+                baseSpeed = original.MaxSpeed
+                speedSource = "VehicleSeat.MaxSpeed"
+                isEstimated = false
+            end
         end
     end
+
+    vehicleState.baseSpeed = math.max(1, baseSpeed)
+    vehicleState.baseSpeedSource = speedSource or "estimated"
+    vehicleState.baseSpeedIsEstimated = isEstimated
 end
 
 local function applyVehicleSeatSettings()
@@ -1023,7 +1109,40 @@ local function getVehicleThrottle()
     return math.clamp(tonumber(throttle) or 0, -1, 1)
 end
 
+local STUDS_PER_SECOND_TO_KMH = 1.008
+
+local function updateVehicleSpeedReadout()
+    local seatPart = vehicleState.seatPart
+    local root = vehicleState.root
+
+    if not seatPart or not seatPart.Parent or not vehicleState.isVehicle
+        or not root or not root.Parent then
+        vehicleSpeedStatus.Text = "SPEED: -- studs/s  |  -- km/h\nMAX TARGET: -- studs/s  |  -- km/h"
+        vehicleSpeedStatus.TextColor3 = COLORS.muted
+        return
+    end
+
+    local actualSpeed = root.AssemblyLinearVelocity.Magnitude
+    local multiplier = 1 + (boostPercent / 100)
+    local calculatedMax = vehicleState.baseSpeed * multiplier
+    local estimatedMark = vehicleState.baseSpeedIsEstimated and "~" or ""
+
+    vehicleState.lastSpeed = actualSpeed
+
+    vehicleSpeedStatus.Text = string.format(
+        "SPEED  %.1f st/s  |  %.1f km/h\nMAX TARGET  %s%.1f st/s  |  %.1f km/h",
+        actualSpeed,
+        actualSpeed * STUDS_PER_SECOND_TO_KMH,
+        estimatedMark,
+        calculatedMax,
+        calculatedMax * STUDS_PER_SECOND_TO_KMH
+    )
+    vehicleSpeedStatus.TextColor3 =
+        vehicleBoostEnabled and COLORS.green or COLORS.text
+end
+
 local function updateVehicleStatus()
+    updateVehicleSpeedReadout()
     local seatPart = vehicleState.seatPart
 
     if not seatPart or not seatPart.Parent then
@@ -1104,7 +1223,9 @@ local function updateVehicleBoost(deltaTime)
     local targetSpeed = vehicleState.baseSpeed * (1 + boostPercent / 100)
     local targetSignedSpeed = targetSpeed * throttle
 
-    local acceleration = math.max(45, vehicleState.baseSpeed * 1.4)
+    -- Faster ramp toward the displayed target maximum. This remains a
+    -- client-side assist and is subject to the game's network ownership.
+    local acceleration = math.max(220, vehicleState.baseSpeed * 4)
     local maxStep = acceleration * math.max(deltaTime, 0)
     local deltaSpeed = math.clamp(
         targetSignedSpeed - forwardSpeed,
@@ -1114,11 +1235,13 @@ local function updateVehicleBoost(deltaTime)
 
     if math.abs(deltaSpeed) > 0.001 then
         pcall(function()
-            root.AssemblyLinearVelocity = velocity + forward * deltaSpeed
+            local lateralAndVertical = velocity - (forward * forwardSpeed)
+            root.AssemblyLinearVelocity =
+                lateralAndVertical + forward * (forwardSpeed + deltaSpeed)
         end)
     end
 
-    vehicleState.lastSpeed = math.abs(forwardSpeed)
+    vehicleState.lastSpeed = root.AssemblyLinearVelocity.Magnitude
 end
 
 local function refreshVehicleBoost()
@@ -1231,6 +1354,11 @@ end)
 local inputEndedConnection = UserInputService.InputEnded:Connect(function(input)
     if input.UserInputType == Enum.UserInputType.Keyboard then
         keyState[input.KeyCode] = nil
+    elseif isPressInput(input) then
+        guiAscendHeld = false
+        guiDescendHeld = false
+        upButton.BackgroundColor3 = COLORS.button
+        downButton.BackgroundColor3 = COLORS.button
     end
 end)
 
@@ -1342,7 +1470,7 @@ local vehicleMonitorConnection = RunService.Heartbeat:Connect(function(deltaTime
     end
 
     vehicleStatusAccumulator += deltaTime
-    if vehicleStatusAccumulator >= 0.3 then
+    if vehicleStatusAccumulator >= 0.1 then
         vehicleStatusAccumulator = 0
         updateVehicleStatus()
     end
