@@ -1,6 +1,6 @@
 --[[
-    ARCEUS FLY V3 - FLY + VEHICLE BOOST V17 
-    Single LocalScript with Fly, Vehicle Boost, Noclip, OnWater, Friend Finder and My Vehicles.
+    ARCEUS FLY V3 - FLY + VEHICLE BOOST V18
+    Single LocalScript with Fly, Vehicle Boost, Noclip, OnWater, Friend Finder and Voice Monitor.
 
     Install in StarterPlayer > StarterPlayerScripts.
 
@@ -52,6 +52,8 @@ local Players = game:GetService("Players")
 local UserInputService = game:GetService("UserInputService")
 local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
+local SoundService = game:GetService("SoundService")
+local VoiceChatService = game:GetService("VoiceChatService")
 
 local player = Players.LocalPlayer
 if not player then
@@ -491,17 +493,27 @@ local friendButton = makeButton(
 )
 friendButton.TextSize = 10
 
-local vehicleHistoryButton = makeButton(
-    "MyVehicles",
-    "MY VEHICLES",
+local voiceMonitorButton = makeButton(
+    "VoiceMonitor",
+    "VOICE MONITOR",
     UDim2.fromOffset(13, 326),
     UDim2.fromOffset(280, 29),
     COLORS.button
 )
-vehicleHistoryButton.TextSize = 9
+voiceMonitorButton.TextSize = 9
 
-local vehicleHistoryEntries = {}
-local vehicleHistoryByModel = {}
+local voicePanel
+local voiceStatusLabel
+local voiceList
+local voicePanelHint
+local voiceTrackers = {}
+local voiceRows = {}
+local voiceMonitorEnabled = false
+local voiceMonitorConnection
+local voiceRefreshAccumulator = 0
+local startVoiceMonitor
+local stopVoiceMonitor
+local selectPlayerForMarker
 
 local hint = Instance.new("TextLabel")
 hint.Name = "Hint"
@@ -632,89 +644,89 @@ friendPanelHint.TextSize = 7
 friendPanelHint.ZIndex = 21
 friendPanelHint.Parent = friendPanel
 
--- Vehicle history popup. It records only vehicles the local player actually drove.
-local vehicleHistoryPanel = Instance.new("Frame")
-vehicleHistoryPanel.Name = "MyVehiclesPanel"
-vehicleHistoryPanel.Position = UDim2.fromOffset(13, 50)
-vehicleHistoryPanel.Size = UDim2.fromOffset(280, 315)
-vehicleHistoryPanel.BackgroundColor3 = COLORS.panelTop
-vehicleHistoryPanel.BorderSizePixel = 0
-vehicleHistoryPanel.Visible = false
-vehicleHistoryPanel.ZIndex = 30
-vehicleHistoryPanel.Parent = frame
-addCorner(vehicleHistoryPanel, 11)
-addStroke(vehicleHistoryPanel, COLORS.purple, 0.2)
+-- Voice Monitor popup. It shows mic-active players and highlights measured speech.
+voicePanel = Instance.new("Frame")
+voicePanel.Name = "VoiceMonitorPanel"
+voicePanel.Position = UDim2.fromOffset(13, 50)
+voicePanel.Size = UDim2.fromOffset(280, 315)
+voicePanel.BackgroundColor3 = COLORS.panelTop
+voicePanel.BorderSizePixel = 0
+voicePanel.Visible = false
+voicePanel.ZIndex = 30
+voicePanel.Parent = frame
+addCorner(voicePanel, 11)
+addStroke(voicePanel, COLORS.purple, 0.2)
 
-local vehicleHistoryHeader = Instance.new("TextLabel")
-vehicleHistoryHeader.Name = "Header"
-vehicleHistoryHeader.BackgroundTransparency = 1
-vehicleHistoryHeader.Position = UDim2.fromOffset(10, 8)
-vehicleHistoryHeader.Size = UDim2.fromOffset(205, 25)
-vehicleHistoryHeader.Font = Enum.Font.GothamBold
-vehicleHistoryHeader.Text = "MY VEHICLES"
-vehicleHistoryHeader.TextColor3 = COLORS.text
-vehicleHistoryHeader.TextSize = 12
-vehicleHistoryHeader.TextXAlignment = Enum.TextXAlignment.Left
-vehicleHistoryHeader.ZIndex = 31
-vehicleHistoryHeader.Parent = vehicleHistoryPanel
+local voiceHeader = Instance.new("TextLabel")
+voiceHeader.Name = "Header"
+voiceHeader.BackgroundTransparency = 1
+voiceHeader.Position = UDim2.fromOffset(10, 8)
+voiceHeader.Size = UDim2.fromOffset(205, 25)
+voiceHeader.Font = Enum.Font.GothamBold
+voiceHeader.Text = "VOICE MONITOR"
+voiceHeader.TextColor3 = COLORS.text
+voiceHeader.TextSize = 12
+voiceHeader.TextXAlignment = Enum.TextXAlignment.Left
+voiceHeader.ZIndex = 31
+voiceHeader.Parent = voicePanel
 
-local vehicleHistoryCloseButton = Instance.new("TextButton")
-vehicleHistoryCloseButton.Name = "Close"
-vehicleHistoryCloseButton.Position = UDim2.fromOffset(244, 7)
-vehicleHistoryCloseButton.Size = UDim2.fromOffset(27, 27)
-vehicleHistoryCloseButton.BackgroundColor3 = COLORS.button
-vehicleHistoryCloseButton.BorderSizePixel = 0
-vehicleHistoryCloseButton.Font = Enum.Font.GothamBold
-vehicleHistoryCloseButton.Text = "X"
-vehicleHistoryCloseButton.TextColor3 = COLORS.text
-vehicleHistoryCloseButton.TextSize = 17
-vehicleHistoryCloseButton.ZIndex = 31
-vehicleHistoryCloseButton.Parent = vehicleHistoryPanel
-addCorner(vehicleHistoryCloseButton, 8)
+local voiceCloseButton = Instance.new("TextButton")
+voiceCloseButton.Name = "Close"
+voiceCloseButton.Position = UDim2.fromOffset(244, 7)
+voiceCloseButton.Size = UDim2.fromOffset(27, 27)
+voiceCloseButton.BackgroundColor3 = COLORS.button
+voiceCloseButton.BorderSizePixel = 0
+voiceCloseButton.Font = Enum.Font.GothamBold
+voiceCloseButton.Text = "X"
+voiceCloseButton.TextColor3 = COLORS.text
+voiceCloseButton.TextSize = 17
+voiceCloseButton.ZIndex = 31
+voiceCloseButton.Parent = voicePanel
+addCorner(voiceCloseButton, 8)
 
-local vehicleHistoryCountLabel = Instance.new("TextLabel")
-vehicleHistoryCountLabel.Name = "VehicleCount"
-vehicleHistoryCountLabel.BackgroundTransparency = 1
-vehicleHistoryCountLabel.Position = UDim2.fromOffset(10, 37)
-vehicleHistoryCountLabel.Size = UDim2.fromOffset(260, 16)
-vehicleHistoryCountLabel.Font = Enum.Font.GothamMedium
-vehicleHistoryCountLabel.Text = "0 VEHICLES RECORDED"
-vehicleHistoryCountLabel.TextColor3 = COLORS.muted
-vehicleHistoryCountLabel.TextSize = 8
-vehicleHistoryCountLabel.TextXAlignment = Enum.TextXAlignment.Left
-vehicleHistoryCountLabel.ZIndex = 31
-vehicleHistoryCountLabel.Parent = vehicleHistoryPanel
+voiceStatusLabel = Instance.new("TextLabel")
+voiceStatusLabel.Name = "VoiceStatus"
+voiceStatusLabel.BackgroundTransparency = 1
+voiceStatusLabel.Position = UDim2.fromOffset(10, 37)
+voiceStatusLabel.Size = UDim2.fromOffset(260, 16)
+voiceStatusLabel.Font = Enum.Font.GothamMedium
+voiceStatusLabel.Text = "CHECKING VOICE CHAT..."
+voiceStatusLabel.TextColor3 = COLORS.muted
+voiceStatusLabel.TextSize = 8
+voiceStatusLabel.TextXAlignment = Enum.TextXAlignment.Left
+voiceStatusLabel.ZIndex = 31
+voiceStatusLabel.Parent = voicePanel
 
-local vehicleHistoryList = Instance.new("ScrollingFrame")
-vehicleHistoryList.Name = "VehicleList"
-vehicleHistoryList.Position = UDim2.fromOffset(8, 59)
-vehicleHistoryList.Size = UDim2.fromOffset(264, 218)
-vehicleHistoryList.BackgroundColor3 = COLORS.panelInner
-vehicleHistoryList.BorderSizePixel = 0
-vehicleHistoryList.ScrollBarThickness = 4
-vehicleHistoryList.ScrollBarImageColor3 = COLORS.purple
-vehicleHistoryList.CanvasSize = UDim2.new()
-vehicleHistoryList.AutomaticCanvasSize = Enum.AutomaticSize.Y
-vehicleHistoryList.ZIndex = 31
-vehicleHistoryList.Parent = vehicleHistoryPanel
-addCorner(vehicleHistoryList, 8)
+voiceList = Instance.new("ScrollingFrame")
+voiceList.Name = "VoicePlayerList"
+voiceList.Position = UDim2.fromOffset(8, 59)
+voiceList.Size = UDim2.fromOffset(264, 218)
+voiceList.BackgroundColor3 = COLORS.panelInner
+voiceList.BorderSizePixel = 0
+voiceList.ScrollBarThickness = 4
+voiceList.ScrollBarImageColor3 = COLORS.purple
+voiceList.CanvasSize = UDim2.new()
+voiceList.AutomaticCanvasSize = Enum.AutomaticSize.Y
+voiceList.ZIndex = 31
+voiceList.Parent = voicePanel
+addCorner(voiceList, 8)
 
-local vehicleHistoryLayout = Instance.new("UIListLayout")
-vehicleHistoryLayout.Padding = UDim.new(0, 5)
-vehicleHistoryLayout.SortOrder = Enum.SortOrder.LayoutOrder
-vehicleHistoryLayout.Parent = vehicleHistoryList
+local voiceListLayout = Instance.new("UIListLayout")
+voiceListLayout.Padding = UDim.new(0, 5)
+voiceListLayout.SortOrder = Enum.SortOrder.LayoutOrder
+voiceListLayout.Parent = voiceList
 
-local vehicleHistoryHint = Instance.new("TextLabel")
-vehicleHistoryHint.BackgroundTransparency = 1
-vehicleHistoryHint.Position = UDim2.fromOffset(10, 283)
-vehicleHistoryHint.Size = UDim2.fromOffset(260, 22)
-vehicleHistoryHint.Font = Enum.Font.GothamMedium
-vehicleHistoryHint.Text = "FLOATS THE ORIGINAL AT YOUR STANDING LEVEL"
-vehicleHistoryHint.TextColor3 = COLORS.muted
-vehicleHistoryHint.TextSize = 7
-vehicleHistoryHint.TextWrapped = true
-vehicleHistoryHint.ZIndex = 31
-vehicleHistoryHint.Parent = vehicleHistoryPanel
+voicePanelHint = Instance.new("TextLabel")
+voicePanelHint.BackgroundTransparency = 1
+voicePanelHint.Position = UDim2.fromOffset(10, 283)
+voicePanelHint.Size = UDim2.fromOffset(260, 22)
+voicePanelHint.Font = Enum.Font.GothamMedium
+voicePanelHint.Text = "LIVE = SPEECH DETECTED  |  MIC ON = QUIET"
+voicePanelHint.TextColor3 = COLORS.muted
+voicePanelHint.TextSize = 7
+voicePanelHint.TextWrapped = true
+voicePanelHint.ZIndex = 31
+voicePanelHint.Parent = voicePanel
 
 -- Direction marker shown over the game view.
 local markerFrame = Instance.new("Frame")
@@ -773,7 +785,8 @@ collapseButton.Activated:Connect(function()
     if expanded then
         body.Visible = true
         friendPanel.Visible = false
-        vehicleHistoryPanel.Visible = false
+        voicePanel.Visible = false
+        if stopVoiceMonitor then stopVoiceMonitor() end
         collapseButton.Text = "-"
         collapseTween = TweenService:Create(
             frame,
@@ -783,7 +796,8 @@ collapseButton.Activated:Connect(function()
         collapseTween:Play()
     else
         friendPanel.Visible = false
-        vehicleHistoryPanel.Visible = false
+        voicePanel.Visible = false
+        if stopVoiceMonitor then stopVoiceMonitor() end
         body.Visible = false
         collapseButton.Text = "+"
         collapseTween = TweenService:Create(
@@ -1218,9 +1232,16 @@ local function closeFriendPanel()
     body.Visible = true
 end
 
-local function selectPlayerForMarker(targetPlayer)
+selectPlayerForMarker = function(targetPlayer)
     if not targetPlayer or targetPlayer == player or targetPlayer.Parent ~= Players then
         return
+    end
+
+    if voicePanel then
+        voicePanel.Visible = false
+    end
+    if stopVoiceMonitor then
+        stopVoiceMonitor()
     end
 
     selectedPlayer = targetPlayer
@@ -1228,6 +1249,566 @@ local function selectPlayerForMarker(targetPlayer)
     markerInfo.Text = targetPlayer.DisplayName .. "\nFinding position..."
     closeFriendPanel()
 end
+
+--// VOICE MONITOR -------------------------------------------------------------
+local VOICE_SPEAKING_THRESHOLD = 0.018
+local VOICE_SPEAKING_HOLD = 0.45
+local VOICE_SAMPLE_INTERVAL = 0.12
+local VOICE_LIST_REFRESH_INTERVAL = 0.30
+local VOICE_BILLBOARD_MAX_DISTANCE = 10000
+
+local function destroyVoiceBillboard(tracker)
+    if tracker and tracker.billboard then
+        pcall(function()
+            tracker.billboard:Destroy()
+        end)
+        tracker.billboard = nil
+    end
+end
+
+local function destroyVoiceMeter(tracker)
+    if not tracker then
+        return
+    end
+
+    if tracker.wire then
+        pcall(function()
+            tracker.wire:Destroy()
+        end)
+        tracker.wire = nil
+    end
+
+    if tracker.analyzer then
+        pcall(function()
+            tracker.analyzer:Destroy()
+        end)
+        tracker.analyzer = nil
+    end
+
+    tracker.meterReady = false
+end
+
+local function removeVoiceTracker(targetPlayer)
+    local tracker = voiceTrackers[targetPlayer]
+    if not tracker then
+        return
+    end
+
+    destroyVoiceBillboard(tracker)
+    destroyVoiceMeter(tracker)
+    voiceTrackers[targetPlayer] = nil
+end
+
+local function clearVoiceRows()
+    for _, row in ipairs(voiceRows) do
+        if row and row.Parent then
+            row:Destroy()
+        end
+    end
+    table.clear(voiceRows)
+end
+
+local function createVoiceBillboard(targetPlayer, tracker)
+    if targetPlayer == player then
+        return
+    end
+
+    local character = targetPlayer.Character
+    local adornee = character and (
+        character:FindFirstChild("Head")
+        or character:FindFirstChild("HumanoidRootPart")
+    )
+
+    if not adornee or not adornee:IsA("BasePart") then
+        destroyVoiceBillboard(tracker)
+        return
+    end
+
+    if tracker.billboard and tracker.billboard.Adornee ~= adornee then
+        destroyVoiceBillboard(tracker)
+    end
+
+    if not tracker.billboard then
+        local billboard = Instance.new("BillboardGui")
+        billboard.Name = "ArceusVoiceIndicator"
+        billboard.Size = UDim2.fromOffset(70, 25)
+        billboard.StudsOffsetWorldSpace = Vector3.new(0, 3.6, 0)
+        billboard.AlwaysOnTop = true
+        billboard.LightInfluence = 0
+        billboard.MaxDistance = VOICE_BILLBOARD_MAX_DISTANCE
+        billboard.Adornee = adornee
+        billboard.Parent = playerGui
+
+        local badge = Instance.new("Frame")
+        badge.Name = "Badge"
+        badge.Size = UDim2.fromScale(1, 1)
+        badge.BackgroundColor3 = COLORS.green
+        badge.BorderSizePixel = 0
+        badge.Parent = billboard
+        addCorner(badge, 8)
+        addStroke(badge, COLORS.button, 0.18)
+
+        -- Small microphone symbol built from UI shapes (no image asset or emoji).
+        local micCapsule = Instance.new("Frame")
+        micCapsule.Name = "MicCapsule"
+        micCapsule.Position = UDim2.fromOffset(8, 4)
+        micCapsule.Size = UDim2.fromOffset(7, 10)
+        micCapsule.BackgroundColor3 = COLORS.button
+        micCapsule.BorderSizePixel = 0
+        micCapsule.Parent = badge
+        addCorner(micCapsule, 4)
+
+        local micStem = Instance.new("Frame")
+        micStem.Name = "MicStem"
+        micStem.Position = UDim2.fromOffset(10.5, 14)
+        micStem.Size = UDim2.fromOffset(2, 4)
+        micStem.BackgroundColor3 = COLORS.button
+        micStem.BorderSizePixel = 0
+        micStem.Parent = badge
+
+        local micBase = Instance.new("Frame")
+        micBase.Name = "MicBase"
+        micBase.Position = UDim2.fromOffset(7, 17)
+        micBase.Size = UDim2.fromOffset(9, 2)
+        micBase.BackgroundColor3 = COLORS.button
+        micBase.BorderSizePixel = 0
+        micBase.Parent = badge
+        addCorner(micBase, 2)
+
+        local status = Instance.new("TextLabel")
+        status.Name = "Status"
+        status.BackgroundTransparency = 1
+        status.Position = UDim2.fromOffset(22, 2)
+        status.Size = UDim2.fromOffset(44, 21)
+        status.Font = Enum.Font.GothamBold
+        status.Text = "LIVE"
+        status.TextColor3 = COLORS.button
+        status.TextSize = 9
+        status.Parent = badge
+
+        tracker.billboard = billboard
+        tracker.billboardBadge = badge
+        tracker.billboardStatus = status
+    end
+
+    tracker.billboard.Adornee = adornee
+    if tracker.speaking then
+        tracker.billboardBadge.BackgroundColor3 = COLORS.green
+        tracker.billboardStatus.Text = "LIVE"
+    else
+        tracker.billboardBadge.BackgroundColor3 = COLORS.muted
+        tracker.billboardStatus.Text = "MIC ON"
+    end
+end
+
+local function createVoiceMeter(targetPlayer, tracker, device)
+    local now = os.clock()
+    if tracker.nextMeterRetry and now < tracker.nextMeterRetry then
+        return
+    end
+
+    tracker.nextMeterRetry = now + 2.5
+
+    local analyzerOk, analyzer = pcall(function()
+        return Instance.new("AudioAnalyzer")
+    end)
+    if not analyzerOk or not analyzer then
+        tracker.meterReady = false
+        return
+    end
+
+    analyzer.Name = "ArceusVoiceAnalyzer_" .. tostring(targetPlayer.UserId)
+    local analyzerParentOk = pcall(function()
+        analyzer.Parent = SoundService
+    end)
+    if not analyzerParentOk then
+        pcall(function() analyzer:Destroy() end)
+        tracker.meterReady = false
+        return
+    end
+
+    local wireOk, wire = pcall(function()
+        local newWire = Instance.new("Wire")
+        newWire.Name = "ArceusVoiceMeterWire_" .. tostring(targetPlayer.UserId)
+        newWire.SourceInstance = device
+        newWire.SourceName = "Output"
+        newWire.TargetInstance = analyzer
+        newWire.TargetName = "Input"
+        newWire.Parent = device
+        return newWire
+    end)
+
+    if not wireOk or not wire then
+        pcall(function() analyzer:Destroy() end)
+        tracker.meterReady = false
+        return
+    end
+
+    tracker.analyzer = analyzer
+    tracker.wire = wire
+
+    local connectedOk, connected = pcall(function()
+        return wire.Connected
+    end)
+    tracker.meterReady = connectedOk and connected == true
+end
+
+local function readVoiceMicState(targetPlayer, tracker)
+    local device = targetPlayer:FindFirstChildWhichIsA("AudioDeviceInput")
+    if not device then
+        tracker.micOn = false
+        tracker.speaking = false
+        tracker.speakingUntil = 0
+        destroyVoiceBillboard(tracker)
+        destroyVoiceMeter(tracker)
+        tracker.device = nil
+        return
+    end
+
+    if tracker.device ~= device then
+        destroyVoiceBillboard(tracker)
+        destroyVoiceMeter(tracker)
+        tracker.device = device
+        tracker.speakingUntil = 0
+        tracker.aboveThresholdSamples = 0
+        tracker.nextMeterRetry = 0
+    end
+
+    local activeOk, active = pcall(function()
+        return device.Active
+    end)
+    local mutedOk, muted = pcall(function()
+        return device.Muted
+    end)
+
+    tracker.micOn = activeOk and active == true and mutedOk and muted == false
+    if not tracker.micOn then
+        tracker.speaking = false
+        tracker.speakingUntil = 0
+        tracker.aboveThresholdSamples = 0
+        destroyVoiceBillboard(tracker)
+        return
+    end
+
+    if not tracker.analyzer then
+        createVoiceMeter(targetPlayer, tracker, device)
+    end
+
+    if tracker.analyzer and tracker.wire then
+        local connectedOk, connected = pcall(function()
+            return tracker.wire.Connected
+        end)
+        tracker.meterReady = connectedOk and connected == true
+
+        if not tracker.meterReady
+            and os.clock() >= (tracker.nextMeterRetry or 0) then
+            destroyVoiceMeter(tracker)
+            createVoiceMeter(targetPlayer, tracker, device)
+        end
+    end
+
+    if tracker.analyzer and tracker.wire then
+        local connectedOk, connected = pcall(function()
+            return tracker.wire.Connected
+        end)
+        tracker.meterReady = connectedOk and connected == true
+
+        if tracker.meterReady then
+            local levelOk, rmsLevel = pcall(function()
+                return tracker.analyzer.RmsLevel
+            end)
+
+            if levelOk and typeof(rmsLevel) == "number"
+                and rmsLevel >= VOICE_SPEAKING_THRESHOLD then
+                tracker.aboveThresholdSamples =
+                    (tracker.aboveThresholdSamples or 0) + 1
+
+                if tracker.aboveThresholdSamples >= 2 then
+                    tracker.speakingUntil = os.clock() + VOICE_SPEAKING_HOLD
+                end
+            else
+                tracker.aboveThresholdSamples = 0
+            end
+        end
+    end
+
+    tracker.speaking = tracker.meterReady == true
+        and os.clock() < (tracker.speakingUntil or 0)
+
+    createVoiceBillboard(targetPlayer, tracker)
+end
+
+local function getPlayerDistance(targetPlayer)
+    local character = targetPlayer.Character
+    local root = character and (
+        character:FindFirstChild("HumanoidRootPart")
+        or character.PrimaryPart
+    )
+    if not root or not root:IsA("BasePart")
+        or not currentRoot or not currentRoot.Parent then
+        return math.huge
+    end
+    return (root.Position - currentRoot.Position).Magnitude
+end
+
+local function refreshVoiceList()
+    if not voicePanel or not voicePanel.Visible then
+        return
+    end
+
+    clearVoiceRows()
+
+    local micUsers = {}
+    local speakingCount = 0
+    local hasAnyVoiceDevice = false
+
+    for targetPlayer, tracker in pairs(voiceTrackers) do
+        if targetPlayer.Parent == Players and tracker.device then
+            hasAnyVoiceDevice = true
+        end
+
+        if targetPlayer.Parent == Players and tracker.micOn then
+            local distance = getPlayerDistance(targetPlayer)
+            table.insert(micUsers, {
+                player = targetPlayer,
+                tracker = tracker,
+                distance = distance,
+                speaking = tracker.speaking == true,
+            })
+            if tracker.speaking then
+                speakingCount += 1
+            end
+        end
+    end
+
+    table.sort(micUsers, function(a, b)
+        if a.speaking ~= b.speaking then
+            return a.speaking
+        end
+        if a.distance ~= b.distance then
+            return a.distance < b.distance
+        end
+        return string.lower(a.player.DisplayName) < string.lower(b.player.DisplayName)
+    end)
+
+    local micCount = #micUsers
+    voiceStatusLabel.Text = string.format(
+        "MIC ON: %d     SPEAKING: %d",
+        micCount,
+        speakingCount
+    )
+
+    if micCount == 0 then
+        local useAudioApiEnabled = false
+        local propertyOk, mode = pcall(function()
+            return VoiceChatService.UseAudioApi
+        end)
+        if propertyOk then
+            pcall(function()
+                useAudioApiEnabled = mode == Enum.AudioApiRollout.Enabled
+            end)
+        end
+
+        local empty = Instance.new("TextLabel")
+        empty.Name = "EmptyState"
+        empty.BackgroundTransparency = 1
+        empty.Size = UDim2.new(1, -12, 0, 58)
+        empty.Font = Enum.Font.GothamMedium
+        empty.TextWrapped = true
+        empty.TextColor3 = COLORS.muted
+        empty.TextSize = 9
+        empty.ZIndex = 32
+        empty.Parent = voiceList
+
+        if not useAudioApiEnabled then
+            empty.Text = "Voice monitor needs VoiceChatService.UseAudioApi = Enabled"
+            voicePanelHint.Text = "ENABLE AUDIO API IN GAME SETTINGS"
+        elseif not hasAnyVoiceDevice then
+            empty.Text = "No voice-enabled players are exposing AudioDeviceInput"
+            voicePanelHint.Text = "ONLY VOICE-ELIGIBLE PLAYERS APPEAR"
+        else
+            empty.Text = "No players currently have an active mic"
+            voicePanelHint.Text = "LIVE = SPEECH DETECTED  |  MIC ON = QUIET"
+        end
+        return
+    end
+
+    voicePanelHint.Text = "LIVE = SPEECH DETECTED  |  MIC ON = QUIET"
+
+    for index, item in ipairs(micUsers) do
+        local targetPlayer = item.player
+
+        local row = Instance.new("Frame")
+        row.Name = "VoicePlayer_" .. tostring(targetPlayer.UserId)
+        row.Size = UDim2.new(1, -8, 0, 43)
+        row.BackgroundColor3 = COLORS.button
+        row.BorderSizePixel = 0
+        row.LayoutOrder = index
+        row.ZIndex = 32
+        row.Parent = voiceList
+        addCorner(row, 7)
+
+        local nameLabel = Instance.new("TextLabel")
+        nameLabel.BackgroundTransparency = 1
+        nameLabel.Position = UDim2.fromOffset(8, 4)
+        nameLabel.Size = UDim2.fromOffset(145, 17)
+        nameLabel.Font = Enum.Font.GothamBold
+        nameLabel.Text = targetPlayer.DisplayName
+            .. (targetPlayer == player and " (YOU)" or "")
+        nameLabel.TextColor3 = COLORS.text
+        nameLabel.TextSize = 9
+        nameLabel.TextXAlignment = Enum.TextXAlignment.Left
+        nameLabel.TextTruncate = Enum.TextTruncate.AtEnd
+        nameLabel.ZIndex = 33
+        nameLabel.Parent = row
+
+        local detailLabel = Instance.new("TextLabel")
+        detailLabel.BackgroundTransparency = 1
+        detailLabel.Position = UDim2.fromOffset(8, 22)
+        detailLabel.Size = UDim2.fromOffset(145, 13)
+        detailLabel.Font = Enum.Font.GothamMedium
+        detailLabel.Text = item.speaking and "SPEAKING NOW"
+            or (item.tracker.meterReady and "MIC ON / QUIET" or "MIC ON / SPEECH UNKNOWN")
+        detailLabel.TextColor3 = item.speaking and COLORS.green or COLORS.muted
+        detailLabel.TextSize = 7
+        detailLabel.TextXAlignment = Enum.TextXAlignment.Left
+        detailLabel.TextTruncate = Enum.TextTruncate.AtEnd
+        detailLabel.ZIndex = 33
+        detailLabel.Parent = row
+
+        local distanceLabel = Instance.new("TextLabel")
+        distanceLabel.BackgroundTransparency = 1
+        distanceLabel.Position = UDim2.fromOffset(155, 3)
+        distanceLabel.Size = UDim2.fromOffset(42, 16)
+        distanceLabel.Font = Enum.Font.GothamMedium
+        distanceLabel.Text = item.distance < math.huge
+            and string.format("%.0f", item.distance) or "--"
+        distanceLabel.TextColor3 = COLORS.muted
+        distanceLabel.TextSize = 7
+        distanceLabel.ZIndex = 33
+        distanceLabel.Parent = row
+
+        local locateButton = Instance.new("TextButton")
+        locateButton.Name = "Locate"
+        locateButton.Position = UDim2.fromOffset(200, 7)
+        locateButton.Size = UDim2.fromOffset(55, 29)
+        locateButton.BackgroundColor3 = COLORS.activeBlue
+        locateButton.BorderSizePixel = 0
+        locateButton.AutoButtonColor = false
+        locateButton.Font = Enum.Font.GothamBold
+        locateButton.Text = "LOCATE"
+        locateButton.TextColor3 = COLORS.cyan
+        locateButton.TextSize = 7
+        locateButton.ZIndex = 33
+        locateButton.Parent = row
+        addCorner(locateButton, 7)
+
+        locateButton.Activated:Connect(function()
+            if selectPlayerForMarker then
+                selectPlayerForMarker(targetPlayer)
+            end
+        end)
+
+        table.insert(voiceRows, row)
+    end
+end
+
+local function updateVoiceMonitor()
+    for _, targetPlayer in ipairs(Players:GetPlayers()) do
+        local tracker = voiceTrackers[targetPlayer]
+        if not tracker then
+            tracker = {
+                player = targetPlayer,
+                device = nil,
+                micOn = false,
+                speaking = false,
+                speakingUntil = 0,
+                aboveThresholdSamples = 0,
+                nextMeterRetry = 0,
+            }
+            voiceTrackers[targetPlayer] = tracker
+        end
+
+        readVoiceMicState(targetPlayer, tracker)
+    end
+
+    for targetPlayer in pairs(voiceTrackers) do
+        if targetPlayer.Parent ~= Players then
+            removeVoiceTracker(targetPlayer)
+        end
+    end
+end
+
+local function closeVoiceMonitor()
+    if voicePanel then
+        voicePanel.Visible = false
+    end
+    if stopVoiceMonitor then
+        stopVoiceMonitor()
+    end
+    body.Visible = true
+end
+
+stopVoiceMonitor = function()
+    voiceMonitorEnabled = false
+
+    if voiceMonitorConnection then
+        voiceMonitorConnection:Disconnect()
+        voiceMonitorConnection = nil
+    end
+
+    for targetPlayer in pairs(voiceTrackers) do
+        removeVoiceTracker(targetPlayer)
+    end
+
+    clearVoiceRows()
+end
+
+startVoiceMonitor = function()
+    voiceMonitorEnabled = true
+
+    if voiceMonitorConnection then
+        return
+    end
+
+    local sampleAccumulator = 0
+    voiceRefreshAccumulator = 0
+
+    voiceMonitorConnection = RunService.Heartbeat:Connect(function(deltaTime)
+        if not voiceMonitorEnabled or not voicePanel.Visible then
+            return
+        end
+
+        sampleAccumulator += deltaTime
+        voiceRefreshAccumulator += deltaTime
+
+        if sampleAccumulator >= VOICE_SAMPLE_INTERVAL then
+            sampleAccumulator = 0
+            updateVoiceMonitor()
+        end
+
+        if voiceRefreshAccumulator >= VOICE_LIST_REFRESH_INTERVAL then
+            voiceRefreshAccumulator = 0
+            refreshVoiceList()
+        end
+    end)
+
+    updateVoiceMonitor()
+    refreshVoiceList()
+end
+
+voiceMonitorButton.Activated:Connect(function()
+    if voicePanel.Visible then
+        closeVoiceMonitor()
+    else
+        friendPanel.Visible = false
+        voicePanel.Visible = true
+        body.Visible = false
+        startVoiceMonitor()
+    end
+end)
+
+voiceCloseButton.Activated:Connect(closeVoiceMonitor)
 
 local function clearFriendRows()
     for _, row in ipairs(friendRows) do
@@ -1338,7 +1919,8 @@ friendButton.Activated:Connect(function()
         closeFriendPanel()
     else
         friendPanel.Visible = true
-        vehicleHistoryPanel.Visible = false
+        voicePanel.Visible = false
+        if stopVoiceMonitor then stopVoiceMonitor() end
         body.Visible = false
         friendSearchBox:ReleaseFocus()
         refreshFriendList()
@@ -1357,6 +1939,10 @@ end)
 
 local playerRemovingConnection = Players.PlayerRemoving:Connect(function(leavingPlayer)
     friendStatusCache[leavingPlayer.UserId] = nil
+    removeVoiceTracker(leavingPlayer)
+    if voicePanel.Visible then
+        task.defer(refreshVoiceList)
+    end
     if leavingPlayer == selectedPlayer then
         clearPlayerMarker()
     end
@@ -2316,510 +2902,6 @@ local function modelLooksLikeVehicle(model, seatPart)
     return partCount >= 6 and seatPart and seatPart:IsA("Seat")
 end
 
-local MAX_VEHICLE_HISTORY = 30
-
-local function isVehicleModelInWorld(model)
-    if not model or not model:IsA("Model") then
-        return false
-    end
-
-    local ok, isInWorld = pcall(function()
-        return model:IsDescendantOf(workspace)
-    end)
-
-    return ok and isInWorld == true
-end
-
--- Release this script's reference only. Never destroy the original vehicle.
-local stopVehicleWarp
-
-local function releaseVehicleHistoryEntry(entry)
-    if entry then
-        if stopVehicleWarp then
-            stopVehicleWarp(entry)
-        end
-        entry.model = nil
-    end
-end
-
-local function clearVehicleHistoryRows()
-    for _, child in ipairs(vehicleHistoryList:GetChildren()) do
-        if child:IsA("Frame") or child:IsA("TextLabel") then
-            child:Destroy()
-        end
-    end
-end
-
-stopVehicleWarp = function(entry)
-    if not entry then
-        return
-    end
-
-    if entry.activeWarpConnection then
-        entry.activeWarpConnection:Disconnect()
-        entry.activeWarpConnection = nil
-    end
-
-    if entry.activeWarpTween then
-        pcall(function()
-            entry.activeWarpTween:Cancel()
-        end)
-        entry.activeWarpTween = nil
-    end
-
-    if entry.activeWarpValue then
-        pcall(function()
-            entry.activeWarpValue:Destroy()
-        end)
-        entry.activeWarpValue = nil
-    end
-
-    entry.isWarping = false
-end
-
-local function hasOtherVehicleOccupant(model)
-    local descendantsOk, descendants = pcall(function()
-        return model:GetDescendants()
-    end)
-    if not descendantsOk or not descendants then
-        return true
-    end
-
-    for _, descendant in ipairs(descendants) do
-        if descendant:IsA("Seat") or descendant:IsA("VehicleSeat") then
-            local occupant = nil
-            pcall(function()
-                occupant = descendant.Occupant
-            end)
-
-            if occupant and occupant ~= currentHumanoid then
-                return true
-            end
-        end
-    end
-
-    return false
-end
-
-local function warpOriginalVehicle(entry, onComplete)
-    if not entry or not entry.model then
-        return false, "ORIGINAL VEHICLE UNAVAILABLE"
-    end
-
-    local model = entry.model
-    if not isVehicleModelInWorld(model) then
-        return false, "ORIGINAL REMOVED FROM WORLD"
-    end
-
-    if not currentRoot or not currentRoot.Parent then
-        return false, "CHARACTER NOT READY"
-    end
-
-    -- Cancel an earlier float for this same vehicle and restart from its
-    -- current position. This never creates or destroys the original model.
-    stopVehicleWarp(entry)
-
-    -- Do not move a vehicle while the local player is already inside it.
-    local localSeat = currentHumanoid and currentHumanoid.SeatPart
-    if localSeat then
-        local isAlreadyInside = false
-        pcall(function()
-            isAlreadyInside = localSeat:IsDescendantOf(model)
-        end)
-        if isAlreadyInside then
-            return false, "ALREADY IN THIS VEHICLE"
-        end
-    end
-
-    if hasOtherVehicleOccupant(model) then
-        return false, "VEHICLE IS OCCUPIED"
-    end
-
-    local pivotOk, originalPivot = pcall(function()
-        return model:GetPivot()
-    end)
-    if not pivotOk then
-        return false, "CANNOT READ VEHICLE POSITION"
-    end
-
-    local targetRoot = currentRoot
-    local targetFrame = targetRoot.CFrame * CFrame.new(0, 0, -22)
-    local startPosition = originalPivot.Position
-    local preservedRotation = originalPivot - originalPivot.Position
-
-    -- Find the ground directly beneath the destination point, excluding
-    -- both the local character and the vehicle being recalled.
-    local rayOrigin = targetFrame.Position + Vector3.new(0, 18, 0)
-    local rayDirection = Vector3.new(0, -80, 0)
-    local rayParams = RaycastParams.new()
-    rayParams.FilterType = Enum.RaycastFilterType.Exclude
-    rayParams.FilterDescendantsInstances = {currentCharacter, model}
-    rayParams.IgnoreWater = false
-
-    local groundResult = nil
-    local rayOk = pcall(function()
-        groundResult = workspace:Raycast(rayOrigin, rayDirection, rayParams)
-    end)
-
-    local groundY
-    if rayOk and groundResult then
-        groundY = groundResult.Position.Y
-    else
-        -- Fallback to the standing floor height derived from the Humanoid.
-        local standingOffset = 3
-        if currentHumanoid then
-            standingOffset = currentHumanoid.HipHeight + (targetRoot.Size.Y * 0.5)
-        end
-        groundY = targetRoot.Position.Y - standingOffset
-    end
-
-    -- Align the bottom of the vehicle's oriented bounding box with the
-    -- standing surface, while preserving the original model pivot/rotation.
-    local boundsOk, boundsCFrame, boundsSize = pcall(function()
-        return model:GetBoundingBox()
-    end)
-    if not boundsOk or not boundsCFrame or not boundsSize then
-        return false, "CANNOT READ VEHICLE BOUNDS"
-    end
-
-    local relativeBounds = originalPivot:ToObjectSpace(boundsCFrame)
-    local rotatedBoundsOffset = preservedRotation:VectorToWorldSpace(relativeBounds.Position)
-    local rotationOnly = preservedRotation
-    local verticalExtent =
-        math.abs(rotationOnly.RightVector.Y) * (boundsSize.X * 0.5)
-        + math.abs(rotationOnly.UpVector.Y) * (boundsSize.Y * 0.5)
-        + math.abs(rotationOnly.LookVector.Y) * (boundsSize.Z * 0.5)
-
-    local targetPosition = Vector3.new(
-        targetFrame.Position.X,
-        groundY - rotatedBoundsOffset.Y + verticalExtent,
-        targetFrame.Position.Z
-    )
-
-    local distance = (targetPosition - startPosition).Magnitude
-    if distance < 2 then
-        return false, "VEHICLE IS ALREADY NEARBY"
-    end
-
-    -- The vehicle travels smoothly in a level, ground-aligned path with no
-    -- upward arc. Only its original model is moved; no clone is created.
-    local progress = Instance.new("NumberValue")
-    progress.Name = "ArceusVehicleFloatProgress"
-    progress.Value = 0
-
-    entry.isWarping = true
-    entry.activeWarpValue = progress
-    entry.lastWarpAt = os.time()
-
-    local nextSafetyCheck = 0
-    entry.activeWarpConnection = progress.Changed:Connect(function(alpha)
-        if not entry.isWarping then
-            return
-        end
-
-        if not isVehicleModelInWorld(model) then
-            stopVehicleWarp(entry)
-            if onComplete then
-                onComplete(false, "ORIGINAL REMOVED FROM WORLD")
-            end
-            return
-        end
-
-        if not targetRoot or not targetRoot.Parent then
-            stopVehicleWarp(entry)
-            if onComplete then
-                onComplete(false, "CHARACTER NOT READY")
-            end
-            return
-        end
-
-        -- Re-check occupancy periodically so the vehicle is not pulled away
-        -- after another player enters while the float animation is running.
-        local now = os.clock()
-        if now >= nextSafetyCheck then
-            nextSafetyCheck = now + 0.25
-
-            local seatedPart = currentHumanoid and currentHumanoid.SeatPart
-            if seatedPart then
-                local inside = false
-                pcall(function()
-                    inside = seatedPart:IsDescendantOf(model)
-                end)
-                if inside then
-                    stopVehicleWarp(entry)
-                    if onComplete then
-                        onComplete(false, "YOU ENTERED THIS VEHICLE")
-                    end
-                    return
-                end
-            end
-
-            if hasOtherVehicleOccupant(model) then
-                stopVehicleWarp(entry)
-                if onComplete then
-                    onComplete(false, "VEHICLE BECAME OCCUPIED")
-                end
-                return
-            end
-        end
-
-        local t = math.clamp(alpha, 0, 1)
-        local levelPosition = startPosition:Lerp(targetPosition, t)
-        local nextPivot = CFrame.new(levelPosition) * preservedRotation
-
-        local moved = pcall(function()
-            model:PivotTo(nextPivot)
-        end)
-
-        if not moved then
-            stopVehicleWarp(entry)
-            if onComplete then
-                onComplete(false, "FLOAT MOVEMENT FAILED")
-            end
-        end
-    end)
-
-    local tweenInfo = TweenInfo.new(
-        3.0,
-        Enum.EasingStyle.Sine,
-        Enum.EasingDirection.InOut
-    )
-
-    local tweenOk, tween = pcall(function()
-        return TweenService:Create(progress, tweenInfo, {Value = 1})
-    end)
-
-    if not tweenOk or not tween then
-        stopVehicleWarp(entry)
-        return false, "FLOAT ANIMATION FAILED"
-    end
-
-    entry.activeWarpTween = tween
-
-    tween.Completed:Connect(function(playbackState)
-        local completed = playbackState == Enum.PlaybackState.Completed
-        local stillActive = entry.isWarping
-
-        if entry.activeWarpConnection then
-            entry.activeWarpConnection:Disconnect()
-            entry.activeWarpConnection = nil
-        end
-        if entry.activeWarpTween == tween then
-            entry.activeWarpTween = nil
-        end
-        if entry.activeWarpValue == progress then
-            entry.activeWarpValue = nil
-        end
-
-        if completed and stillActive and isVehicleModelInWorld(model) then
-            -- Snap only the final frame to the exact destination to remove
-            -- small tween interpolation error.
-            local finalPivot = CFrame.new(targetPosition) * preservedRotation
-            pcall(function()
-                model:PivotTo(finalPivot)
-            end)
-            entry.isWarping = false
-            entry.lastWarpAt = os.time()
-            if onComplete then
-                onComplete(true, "VEHICLE ARRIVED")
-            end
-        elseif stillActive then
-            entry.isWarping = false
-            if onComplete then
-                onComplete(false, "FLOAT CANCELLED")
-            end
-        end
-
-        pcall(function()
-            progress:Destroy()
-        end)
-    end)
-
-    tween:Play()
-    return true, "VEHICLE FLOATING TOWARD YOU"
-end
-
-local function refreshVehicleHistoryList()
-    clearVehicleHistoryRows()
-
-    vehicleHistoryCountLabel.Text = string.format(
-        "%d VEHICLE%s RECORDED THIS SESSION",
-        #vehicleHistoryEntries,
-        #vehicleHistoryEntries == 1 and "" or "S"
-    )
-
-    if #vehicleHistoryEntries == 0 then
-        local emptyLabel = Instance.new("TextLabel")
-        emptyLabel.Name = "EmptyState"
-        emptyLabel.BackgroundTransparency = 1
-        emptyLabel.Size = UDim2.new(1, -12, 0, 50)
-        emptyLabel.Font = Enum.Font.GothamMedium
-        emptyLabel.Text = "No driven vehicles yet"
-        emptyLabel.TextColor3 = COLORS.muted
-        emptyLabel.TextSize = 10
-        emptyLabel.ZIndex = 32
-        emptyLabel.Parent = vehicleHistoryList
-        return
-    end
-
-    for index, entry in ipairs(vehicleHistoryEntries) do
-        local capturedEntry = entry
-        local originalAvailable = isVehicleModelInWorld(capturedEntry.model)
-
-        local row = Instance.new("Frame")
-        row.Name = "VehicleRow_" .. tostring(index)
-        row.Size = UDim2.new(1, -8, 0, 43)
-        row.BackgroundColor3 = COLORS.button
-        row.BorderSizePixel = 0
-        row.LayoutOrder = index
-        row.ZIndex = 32
-        row.Parent = vehicleHistoryList
-        addCorner(row, 7)
-
-        local nameLabel = Instance.new("TextLabel")
-        nameLabel.Name = "VehicleName"
-        nameLabel.BackgroundTransparency = 1
-        nameLabel.Position = UDim2.fromOffset(8, 4)
-        nameLabel.Size = UDim2.fromOffset(157, 17)
-        nameLabel.Font = Enum.Font.GothamBold
-        nameLabel.Text = capturedEntry.name
-        nameLabel.TextColor3 = COLORS.text
-        nameLabel.TextSize = 9
-        nameLabel.TextXAlignment = Enum.TextXAlignment.Left
-        nameLabel.TextTruncate = Enum.TextTruncate.AtEnd
-        nameLabel.ZIndex = 33
-        nameLabel.Parent = row
-
-        local stateLabel = Instance.new("TextLabel")
-        stateLabel.Name = "VehicleState"
-        stateLabel.BackgroundTransparency = 1
-        stateLabel.Position = UDim2.fromOffset(8, 22)
-        stateLabel.Size = UDim2.fromOffset(157, 13)
-        stateLabel.Font = Enum.Font.GothamMedium
-        stateLabel.TextSize = 7
-        stateLabel.TextXAlignment = Enum.TextXAlignment.Left
-        stateLabel.TextTruncate = Enum.TextTruncate.AtEnd
-        stateLabel.ZIndex = 33
-        stateLabel.Parent = row
-
-        if originalAvailable then
-            stateLabel.Text = "DRIVEN / ORIGINAL AVAILABLE"
-            stateLabel.TextColor3 = COLORS.green
-        else
-            stateLabel.Text = "DRIVEN / ORIGINAL UNAVAILABLE"
-            stateLabel.TextColor3 = COLORS.muted
-        end
-
-        local warpButton = Instance.new("TextButton")
-        warpButton.Name = "FloatOriginal"
-        warpButton.Position = UDim2.fromOffset(178, 7)
-        warpButton.Size = UDim2.fromOffset(77, 29)
-        warpButton.BackgroundColor3 = originalAvailable
-            and COLORS.activeBlue or COLORS.disabled
-        warpButton.BorderSizePixel = 0
-        warpButton.AutoButtonColor = false
-        warpButton.Font = Enum.Font.GothamBold
-        warpButton.Text = originalAvailable and "FLOAT" or "N/A"
-        warpButton.TextColor3 = originalAvailable
-            and COLORS.cyan or COLORS.muted
-        warpButton.TextSize = 8
-        warpButton.ZIndex = 33
-        warpButton.Parent = row
-        addCorner(warpButton, 7)
-
-        warpButton.Activated:Connect(function()
-            local success, message = warpOriginalVehicle(capturedEntry, function(completed, result)
-                if not warpButton.Parent then
-                    return
-                end
-
-                if completed then
-                    warpButton.Text = "ARRIVED"
-                    warpButton.BackgroundColor3 = COLORS.activeGreen
-                    warpButton.TextColor3 = COLORS.green
-                    stateLabel.Text = "ORIGINAL VEHICLE / ARRIVED"
-                    stateLabel.TextColor3 = COLORS.green
-                else
-                    warpButton.Text = isVehicleModelInWorld(capturedEntry.model)
-                        and "RETRY" or "N/A"
-                    warpButton.BackgroundColor3 = COLORS.disabled
-                    warpButton.TextColor3 = COLORS.muted
-                    stateLabel.Text = result
-                    stateLabel.TextColor3 = COLORS.red
-                end
-            end)
-
-            if success then
-                warpButton.Text = "FLOATING"
-                warpButton.BackgroundColor3 = COLORS.activeBlue
-                warpButton.TextColor3 = COLORS.cyan
-                stateLabel.Text = "ORIGINAL VEHICLE / FLOATING TO YOU"
-                stateLabel.TextColor3 = COLORS.cyan
-            else
-                warpButton.Text = isVehicleModelInWorld(capturedEntry.model)
-                    and "RETRY" or "N/A"
-                warpButton.BackgroundColor3 = COLORS.disabled
-                warpButton.TextColor3 = COLORS.muted
-                stateLabel.Text = message
-                stateLabel.TextColor3 = COLORS.red
-            end
-        end)
-    end
-end
-
-local function recordDrivenVehicle(model, seatPart, controlSeat)
-    if not model or not model:IsA("Model") or not model.Parent then
-        return
-    end
-
-    local existing = vehicleHistoryByModel[model]
-    if existing then
-        existing.lastDrivenAt = os.time()
-        existing.seatName = seatPart and seatPart.Name or existing.seatName
-        if vehicleHistoryPanel.Visible then
-            refreshVehicleHistoryList()
-        end
-        return
-    end
-
-    local entry = {
-        model = model,
-        name = getModelName(seatPart, model),
-        seatName = seatPart and seatPart.Name or "Seat",
-        controlSeatName = controlSeat and controlSeat.Name or "Custom",
-        firstDrivenAt = os.time(),
-        lastDrivenAt = os.time(),
-        lastWarpAt = nil,
-    }
-
-    table.insert(vehicleHistoryEntries, 1, entry)
-    vehicleHistoryByModel[model] = entry
-
-    while #vehicleHistoryEntries > MAX_VEHICLE_HISTORY do
-        local removed = table.remove(vehicleHistoryEntries)
-        if removed and removed.model then
-            vehicleHistoryByModel[removed.model] = nil
-        end
-        releaseVehicleHistoryEntry(removed)
-    end
-
-    if vehicleHistoryPanel.Visible then
-        refreshVehicleHistoryList()
-    end
-end
-
-local function openVehicleHistoryPanel()
-    friendPanel.Visible = false
-    vehicleHistoryPanel.Visible = true
-    body.Visible = false
-    refreshVehicleHistoryList()
-end
-
-local function closeVehicleHistoryPanel()
-    vehicleHistoryPanel.Visible = false
-    body.Visible = true
-end
-
 local function readNumericVehicleSpeed(model, seatPart, controlSeat)
     if controlSeat then
         local ok, value = pcall(function()
@@ -2986,10 +3068,6 @@ local function setDetectedSeat(seatPart)
     end
 
     vehicleState.root = root
-
-    if vehicleState.isDriver then
-        recordDrivenVehicle(model, seatPart, controlSeat)
-    end
 
     local baseSpeed, speedSource = readNumericVehicleSpeed(model, seatPart, controlSeat)
     local isEstimated = false
@@ -3389,16 +3467,6 @@ local sliderEndConnection = UserInputService.InputEnded:Connect(function(input)
     end
 end)
 
-vehicleHistoryButton.Activated:Connect(function()
-    if vehicleHistoryPanel.Visible then
-        closeVehicleHistoryPanel()
-    else
-        openVehicleHistoryPanel()
-    end
-end)
-
-vehicleHistoryCloseButton.Activated:Connect(closeVehicleHistoryPanel)
-
 vehicleButton.Activated:Connect(function()
     vehicleBoostEnabled = not vehicleBoostEnabled
     updateVehicleButton()
@@ -3452,9 +3520,6 @@ local function refreshDetectedSeat(seatPart)
 
     updateOnWaterButton()
     updateVehicleStatus()
-    if vehicleHistoryPanel.Visible then
-        refreshVehicleHistoryList()
-    end
 end
 
 --// SLIDER INITIAL STATE -----------------------------------------------------
@@ -3709,13 +3774,10 @@ local function cleanup(fromGui)
     restoreAllOnWater()
     clearPlayerMarker()
     friendPanel.Visible = false
-    vehicleHistoryPanel.Visible = false
-
-    for _, entry in ipairs(vehicleHistoryEntries) do
-        releaseVehicleHistoryEntry(entry)
+    voicePanel.Visible = false
+    if stopVoiceMonitor then
+        stopVoiceMonitor()
     end
-    table.clear(vehicleHistoryEntries)
-    table.clear(vehicleHistoryByModel)
 
     if arrowRenderConnection then
         arrowRenderConnection:Disconnect()
