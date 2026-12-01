@@ -1,5 +1,5 @@
 --[[
-    SEAMUWW V22 - ระบบบิน / ยานพาหนะ / เครื่องมือ 
+    SEAMUWW V22 - ระบบบิน / ยานพาหนะ / เครื่องมือ  
     LocalScript ไฟล์เดียว: GUI SeaMuww เวอร์ชันแก้ข้อจำกัด Local พร้อมเงา แอนิเมชัน และโทนดำ-ม่วง-ฟ้า
 
     Install in StarterPlayer > StarterPlayerScripts.
