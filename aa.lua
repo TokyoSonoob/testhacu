@@ -1,6 +1,6 @@
 --[[
-    SEAMUWW V21 - ระบบบิน / ยานพาหนะ / เครื่องมือ
-    LocalScript ไฟล์เดียว: GUI SeaMuww เวอร์ชันแก้บั๊ก พร้อมเงา แอนิเมชัน และโทนดำ-ม่วง-ฟ้า
+    SEAMUWW V19 - ระบบบิน / ยานพาหนะ / เครื่องมือ
+    LocalScript ไฟล์เดียว: GUI SeaMuww พร้อมระบบบิน บูสต์รถ ทะลุด้านหน้า OnWater ค้นหาผู้เล่น และตรวจสอบไมโครโฟน
 
     Install in StarterPlayer > StarterPlayerScripts.
 
@@ -79,151 +79,7 @@ local COLORS = {
     activeGreen = Color3.fromRGB(25, 67, 58),
     activeBlue = Color3.fromRGB(27, 51, 88),
     track = Color3.fromRGB(55, 45, 82),
-    shadow = Color3.fromRGB(5, 5, 10),
-    glowPurple = Color3.fromRGB(142, 89, 255),
-    glowBlue = Color3.fromRGB(73, 175, 255),
 }
-
-local function addCorner(object, radius)
-    local corner = Instance.new("UICorner")
-    corner.CornerRadius = UDim.new(0, radius or 9)
-    corner.Parent = object
-    return corner
-end
-
-local function addStroke(object, color, transparency)
-    local stroke = Instance.new("UIStroke")
-    stroke.Color = color or COLORS.purple
-    stroke.Thickness = 1
-    stroke.Transparency = transparency or 0.45
-    stroke.Parent = object
-    return stroke
-end
-
-local function addGradient(object, colorA, colorB, rotation)
-    local gradient = Instance.new("UIGradient")
-    gradient.Color = ColorSequence.new(
-        colorA or COLORS.panelTop,
-        colorB or COLORS.panel
-    )
-    gradient.Rotation = rotation or 90
-    gradient.Parent = object
-    return gradient
-end
-
-local function addSoftGlow(object, color, transparency)
-    local stroke = Instance.new("UIStroke")
-    stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-    stroke.Thickness = 2
-    stroke.Color = color or COLORS.glowPurple
-    stroke.Transparency = transparency or 0.84
-    stroke.Parent = object
-    return stroke
-end
-
-local function addShadow(object, parent, config)
-    config = config or {}
-
-    local shadow = Instance.new("Frame")
-    shadow.Name = object.Name .. "_Shadow"
-    shadow.AnchorPoint = object.AnchorPoint
-    shadow.BackgroundColor3 = config.color or COLORS.shadow
-    shadow.BackgroundTransparency = config.transparency or 0.64
-    shadow.BorderSizePixel = 0
-    shadow.ZIndex = math.max((object.ZIndex or 1) - 1, 1)
-    shadow.Parent = parent or object.Parent
-    addCorner(shadow, config.radius or 12)
-
-    local shadowGradient = Instance.new("UIGradient")
-    shadowGradient.Color = ColorSequence.new(
-        config.color or COLORS.shadow,
-        config.color or COLORS.shadow
-    )
-    shadowGradient.Transparency = NumberSequence.new({
-        NumberSequenceKeypoint.new(0, 0.08),
-        NumberSequenceKeypoint.new(1, 0.34),
-    })
-    shadowGradient.Rotation = config.rotation or 90
-    shadowGradient.Parent = shadow
-
-    local offset = config.offset or Vector2.new(0, 8)
-    local expand = config.expand or Vector2.new(10, 10)
-
-    local function sync()
-        if not shadow.Parent then
-            return
-        end
-        shadow.AnchorPoint = object.AnchorPoint
-        shadow.Position = object.Position + UDim2.fromOffset(offset.X, offset.Y)
-        shadow.Size = object.Size + UDim2.fromOffset(expand.X, expand.Y)
-        shadow.Visible = object.Visible
-        shadow.ZIndex = math.max((object.ZIndex or 1) - 1, 1)
-    end
-
-    sync()
-
-    object:GetPropertyChangedSignal("Position"):Connect(sync)
-    object:GetPropertyChangedSignal("Size"):Connect(sync)
-    object:GetPropertyChangedSignal("Visible"):Connect(sync)
-    object:GetPropertyChangedSignal("ZIndex"):Connect(sync)
-    object:GetPropertyChangedSignal("AnchorPoint"):Connect(sync)
-    object.AncestryChanged:Connect(function(_, newParent)
-        if not newParent and shadow.Parent then
-            shadow:Destroy()
-        end
-    end)
-
-    return shadow, sync
-end
-
-local popupScales = setmetatable({}, {__mode = "k"})
-
-local function getPopupScale(panel)
-    local scale = popupScales[panel]
-    if scale and scale.Parent then
-        return scale
-    end
-
-    scale = Instance.new("UIScale")
-    scale.Scale = 1
-    scale.Parent = panel
-    popupScales[panel] = scale
-    return scale
-end
-
-local function animatePopup(panel, show, onComplete)
-    local scale = getPopupScale(panel)
-
-    if show then
-        panel.Visible = true
-        scale.Scale = 0.92
-        local tween = TweenService:Create(
-            scale,
-            TweenInfo.new(0.18, Enum.EasingStyle.Back, Enum.EasingDirection.Out),
-            {Scale = 1}
-        )
-        tween:Play()
-        if onComplete then
-            onComplete()
-        end
-    else
-        local tween = TweenService:Create(
-            scale,
-            TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.In),
-            {Scale = 0.95}
-        )
-        tween:Play()
-        tween.Completed:Once(function()
-            if panel.Parent then
-                panel.Visible = false
-                scale.Scale = 1
-            end
-            if onComplete then
-                onComplete()
-            end
-        end)
-    end
-end
 
 --// GUI ----------------------------------------------------------------------
 local gui = Instance.new("ScreenGui")
@@ -237,7 +93,6 @@ gui.Parent = playerGui
 local frame = Instance.new("Frame")
 frame.Name = "MainFrame"
 frame.Active = true
-frame.ZIndex = 2
 frame.BackgroundColor3 = COLORS.panel
 frame.BorderSizePixel = 0
 frame.Position = UDim2.new(0.08, 0, 0.30, 0)
@@ -245,44 +100,14 @@ frame.Size = UDim2.fromOffset(306, 398)
 frame.ClipsDescendants = true
 frame.Parent = gui
 
-local frameShadow = addShadow(frame, gui, {
-    color = COLORS.shadow,
-    transparency = 0.46,
-    offset = Vector2.new(0, 14),
-    expand = Vector2.new(18, 18),
-    radius = 16,
-})
-
-local frameGlow = addShadow(frame, gui, {
-    color = COLORS.glowPurple,
-    transparency = 0.84,
-    offset = Vector2.new(0, 0),
-    expand = Vector2.new(8, 8),
-    radius = 16,
-})
-
 local frameScale = Instance.new("UIScale")
-frameScale.Scale = 0.92
+frameScale.Scale = 0.96
 frameScale.Parent = frame
-
-addGradient(frame, COLORS.panelTop, COLORS.panel, 90)
 
 TweenService:Create(
     frameScale,
-    TweenInfo.new(0.28, Enum.EasingStyle.Back, Enum.EasingDirection.Out),
+    TweenInfo.new(0.20, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
     {Scale = 1}
-):Play()
-
-TweenService:Create(
-    frameShadow,
-    TweenInfo.new(0.28, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
-    {BackgroundTransparency = 0.56}
-):Play()
-
-TweenService:Create(
-    frameGlow,
-    TweenInfo.new(0.28, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
-    {BackgroundTransparency = 0.88}
 ):Play()
 
 local frameCorner = Instance.new("UICorner")
@@ -292,10 +117,8 @@ frameCorner.Parent = frame
 local frameStroke = Instance.new("UIStroke")
 frameStroke.Color = COLORS.blue
 frameStroke.Thickness = 1.2
-frameStroke.Transparency = 0.14
+frameStroke.Transparency = 0.24
 frameStroke.Parent = frame
-
-local frameGlowStroke = addSoftGlow(frame, COLORS.glowBlue, 0.90)
 
 local topBar = Instance.new("Frame")
 topBar.Name = "TopBar"
@@ -304,24 +127,10 @@ topBar.BackgroundColor3 = COLORS.panelTop
 topBar.BorderSizePixel = 0
 topBar.Size = UDim2.new(1, 0, 0, 43)
 topBar.Parent = frame
-addGradient(topBar, COLORS.purpleDark, COLORS.blue, 0)
 
 local topCorner = Instance.new("UICorner")
 topCorner.CornerRadius = UDim.new(0, 13)
 topCorner.Parent = topBar
-
-local topBarGlow = addSoftGlow(topBar, COLORS.glowBlue, 0.92)
-
-local accentLine = Instance.new("Frame")
-accentLine.Name = "AccentLine"
-accentLine.AnchorPoint = Vector2.new(0.5, 1)
-accentLine.Position = UDim2.new(0.5, 0, 1, 0)
-accentLine.Size = UDim2.new(1, -18, 0, 2)
-accentLine.BackgroundColor3 = COLORS.glowBlue
-accentLine.BorderSizePixel = 0
-accentLine.Parent = topBar
-addCorner(accentLine, 2)
-addGradient(accentLine, COLORS.cyan, COLORS.purple, 0)
 
 local title = Instance.new("TextLabel")
 title.Name = "Title"
@@ -334,7 +143,6 @@ title.TextColor3 = COLORS.text
 title.TextSize = 15
 title.TextXAlignment = Enum.TextXAlignment.Left
 title.Parent = topBar
-addSoftGlow(title, COLORS.glowBlue, 0.86)
 
 local subtitle = Instance.new("TextLabel")
 subtitle.Name = "Subtitle"
@@ -358,55 +166,12 @@ collapseButton.Font = Enum.Font.GothamBold
 collapseButton.Text = "-"
 collapseButton.TextColor3 = COLORS.text
 collapseButton.TextSize = 18
-collapseButton.AutoButtonColor = false
-collapseButton.ZIndex = 5
+collapseButton.AutoButtonColor = true
 collapseButton.Parent = topBar
-addGradient(collapseButton, COLORS.button, COLORS.panelTop, 90)
-local collapseShadow = addShadow(collapseButton, topBar, {
-    color = COLORS.shadow,
-    transparency = 0.76,
-    offset = Vector2.new(0, 4),
-    expand = Vector2.new(2, 2),
-    radius = 9,
-})
-local collapseGlow = addSoftGlow(collapseButton, COLORS.glowPurple, 0.92)
 
 local collapseCorner = Instance.new("UICorner")
 collapseCorner.CornerRadius = UDim.new(0, 8)
 collapseCorner.Parent = collapseButton
-
-local collapseScale = Instance.new("UIScale")
-collapseScale.Scale = 1
-collapseScale.Parent = collapseButton
-
-collapseButton.MouseEnter:Connect(function()
-    TweenService:Create(collapseScale, TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {Scale = 1.06}):Play()
-    TweenService:Create(collapseGlow, TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {Transparency = 0.72}):Play()
-    TweenService:Create(collapseShadow, TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
-        Position = collapseButton.Position + UDim2.fromOffset(0, 6),
-        Size = collapseButton.Size + UDim2.fromOffset(4, 4),
-        BackgroundTransparency = 0.62,
-    }):Play()
-end)
-
-collapseButton.MouseLeave:Connect(function()
-    TweenService:Create(collapseScale, TweenInfo.new(0.10, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {Scale = 1}):Play()
-    TweenService:Create(collapseGlow, TweenInfo.new(0.10, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {Transparency = 0.92}):Play()
-    TweenService:Create(collapseShadow, TweenInfo.new(0.10, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
-        Position = collapseButton.Position + UDim2.fromOffset(0, 4),
-        Size = collapseButton.Size + UDim2.fromOffset(2, 2),
-        BackgroundTransparency = 0.76,
-    }):Play()
-end)
-
-collapseButton.Activated:Connect(function()
-    TweenService:Create(collapseScale, TweenInfo.new(0.08, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {Scale = 0.96}):Play()
-    task.delay(0.08, function()
-        if collapseScale.Parent then
-            TweenService:Create(collapseScale, TweenInfo.new(0.10, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {Scale = 1}):Play()
-        end
-    end)
-end)
 
 local body = Instance.new("Frame")
 body.Name = "Body"
@@ -414,6 +179,22 @@ body.BackgroundTransparency = 1
 body.Position = UDim2.fromOffset(0, 43)
 body.Size = UDim2.new(1, 0, 1, -43)
 body.Parent = frame
+
+local function addCorner(object, radius)
+    local corner = Instance.new("UICorner")
+    corner.CornerRadius = UDim.new(0, radius or 9)
+    corner.Parent = object
+    return corner
+end
+
+local function addStroke(object, color, transparency)
+    local stroke = Instance.new("UIStroke")
+    stroke.Color = color or COLORS.purple
+    stroke.Thickness = 1
+    stroke.Transparency = transparency or 0.45
+    stroke.Parent = object
+    return stroke
+end
 
 local function makeButton(name, text, position, size, background)
     local button = Instance.new("TextButton")
@@ -428,21 +209,10 @@ local function makeButton(name, text, position, size, background)
     button.TextColor3 = COLORS.text
     button.TextSize = 10
     button.TextWrapped = true
-    button.ZIndex = 3
     button.Parent = body
     addCorner(button, 8)
-    addGradient(button, background or COLORS.button, COLORS.panelTop, 90)
 
-    local buttonShadow = addShadow(button, body, {
-        color = COLORS.shadow,
-        transparency = 0.72,
-        offset = Vector2.new(0, 6),
-        expand = Vector2.new(4, 4),
-        radius = 9,
-    })
-
-    local buttonStroke = addStroke(button, COLORS.purple, 0.60)
-    local buttonGlow = addSoftGlow(button, COLORS.glowBlue, 0.92)
+    local buttonStroke = addStroke(button, COLORS.purple, 0.68)
     local buttonScale = Instance.new("UIScale")
     buttonScale.Scale = 1
     buttonScale.Parent = button
@@ -455,35 +225,13 @@ local function makeButton(name, text, position, size, background)
         ):Play()
     end
 
-    local function tweenShadow(positionOffset, sizeOffset, transparency, duration)
-        if not buttonShadow or not buttonShadow.Parent then
-            return
-        end
-
-        TweenService:Create(
-            buttonShadow,
-            TweenInfo.new(duration, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
-            {
-                Position = button.Position + UDim2.fromOffset(positionOffset.X, positionOffset.Y),
-                Size = button.Size + UDim2.fromOffset(sizeOffset.X, sizeOffset.Y),
-                BackgroundTransparency = transparency,
-            }
-        ):Play()
-    end
-
     button.MouseEnter:Connect(function()
-        animateScale(1.018, 0.12)
+        animateScale(1.015, 0.10)
         TweenService:Create(
             buttonStroke,
-            TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
-            {Transparency = 0.18}
+            TweenInfo.new(0.10, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+            {Transparency = 0.30}
         ):Play()
-        TweenService:Create(
-            buttonGlow,
-            TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
-            {Transparency = 0.68}
-        ):Play()
-        tweenShadow(Vector2.new(0, 8), Vector2.new(8, 8), 0.58, 0.12)
     end)
 
     button.MouseLeave:Connect(function()
@@ -491,23 +239,15 @@ local function makeButton(name, text, position, size, background)
         TweenService:Create(
             buttonStroke,
             TweenInfo.new(0.10, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
-            {Transparency = 0.60}
+            {Transparency = 0.68}
         ):Play()
-        TweenService:Create(
-            buttonGlow,
-            TweenInfo.new(0.10, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
-            {Transparency = 0.92}
-        ):Play()
-        tweenShadow(Vector2.new(0, 6), Vector2.new(4, 4), 0.72, 0.10)
     end)
 
     button.Activated:Connect(function()
-        animateScale(0.982, 0.06)
-        tweenShadow(Vector2.new(0, 3), Vector2.new(2, 2), 0.78, 0.06)
+        animateScale(0.985, 0.06)
         task.delay(0.06, function()
             if button.Parent then
-                animateScale(1, 0.08)
-                tweenShadow(Vector2.new(0, 6), Vector2.new(4, 4), 0.72, 0.08)
+                animateScale(1, 0.10)
             end
         end)
     end)
@@ -793,16 +533,7 @@ friendPanel.Visible = false
 friendPanel.ZIndex = 20
 friendPanel.Parent = frame
 addCorner(friendPanel, 11)
-addGradient(friendPanel, COLORS.panelTop, COLORS.panelInner, 90)
-addStroke(friendPanel, COLORS.purple, 0.18)
-addSoftGlow(friendPanel, COLORS.glowPurple, 0.88)
-local friendPanelShadow = addShadow(friendPanel, frame, {
-    color = COLORS.shadow,
-    transparency = 0.58,
-    offset = Vector2.new(0, 10),
-    expand = Vector2.new(10, 10),
-    radius = 13,
-})
+addStroke(friendPanel, COLORS.purple, 0.2)
 
 local friendHeader = Instance.new("TextLabel")
 friendHeader.Name = "Header"
@@ -889,7 +620,6 @@ friendList.AutomaticCanvasSize = Enum.AutomaticSize.Y
 friendList.ZIndex = 21
 friendList.Parent = friendPanel
 addCorner(friendList, 8)
-addGradient(friendList, COLORS.panelInner, COLORS.panel, 90)
 
 local friendListLayout = Instance.new("UIListLayout")
 friendListLayout.Padding = UDim.new(0, 5)
@@ -918,16 +648,7 @@ voicePanel.Visible = false
 voicePanel.ZIndex = 30
 voicePanel.Parent = frame
 addCorner(voicePanel, 11)
-addGradient(voicePanel, COLORS.panelTop, COLORS.panelInner, 90)
-addStroke(voicePanel, COLORS.purple, 0.18)
-addSoftGlow(voicePanel, COLORS.glowBlue, 0.88)
-local voicePanelShadow = addShadow(voicePanel, frame, {
-    color = COLORS.shadow,
-    transparency = 0.58,
-    offset = Vector2.new(0, 10),
-    expand = Vector2.new(10, 10),
-    radius = 13,
-})
+addStroke(voicePanel, COLORS.purple, 0.2)
 
 local voiceHeader = Instance.new("TextLabel")
 voiceHeader.Name = "Header"
@@ -982,7 +703,6 @@ voiceList.AutomaticCanvasSize = Enum.AutomaticSize.Y
 voiceList.ZIndex = 31
 voiceList.Parent = voicePanel
 addCorner(voiceList, 8)
-addGradient(voiceList, COLORS.panelInner, COLORS.panel, 90)
 
 local voiceListLayout = Instance.new("UIListLayout")
 voiceListLayout.Padding = UDim.new(0, 5)
@@ -1501,9 +1221,8 @@ local function clearPlayerMarker()
 end
 
 local function closeFriendPanel()
-    animatePopup(friendPanel, false, function()
-        body.Visible = true
-    end)
+    friendPanel.Visible = false
+    body.Visible = true
 end
 
 selectPlayerForMarker = function(targetPlayer)
@@ -1921,7 +1640,6 @@ local function refreshVoiceList()
         row.ZIndex = 32
         row.Parent = voiceList
         addCorner(row, 7)
-        addSoftGlow(row, item.speaking and COLORS.glowBlue or COLORS.glowPurple, 0.94)
 
         local nameLabel = Instance.new("TextLabel")
         nameLabel.BackgroundTransparency = 1
@@ -1977,8 +1695,6 @@ local function refreshVoiceList()
         locateButton.ZIndex = 33
         locateButton.Parent = row
         addCorner(locateButton, 7)
-        addGradient(locateButton, COLORS.activeBlue, COLORS.panelTop, 90)
-        addSoftGlow(locateButton, COLORS.glowBlue, 0.82)
 
         locateButton.Activated:Connect(function()
             if selectPlayerForMarker then
@@ -2017,16 +1733,13 @@ local function updateVoiceMonitor()
 end
 
 local function closeVoiceMonitor()
+    if voicePanel then
+        voicePanel.Visible = false
+    end
     if stopVoiceMonitor then
         stopVoiceMonitor()
     end
-    if voicePanel then
-        animatePopup(voicePanel, false, function()
-            body.Visible = true
-        end)
-    else
-        body.Visible = true
-    end
+    body.Visible = true
 end
 
 stopVoiceMonitor = function()
@@ -2081,13 +1794,10 @@ voiceMonitorButton.Activated:Connect(function()
     if voicePanel.Visible then
         closeVoiceMonitor()
     else
-        if friendPanel.Visible then
-            friendPanel.Visible = false
-        end
+        friendPanel.Visible = false
+        voicePanel.Visible = true
         body.Visible = false
-        animatePopup(voicePanel, true, function()
-            startVoiceMonitor()
-        end)
+        startVoiceMonitor()
     end
 end)
 
@@ -2163,7 +1873,6 @@ local function refreshFriendList()
         row.ZIndex = 22
         row.Parent = friendList
         addCorner(row, 7)
-        addSoftGlow(row, COLORS.glowPurple, 0.95)
 
         local rowPadding = Instance.new("UIPadding")
         rowPadding.PaddingLeft = UDim.new(0, 9)
@@ -2202,14 +1911,12 @@ friendButton.Activated:Connect(function()
     if friendPanel.Visible then
         closeFriendPanel()
     else
-        if voicePanel.Visible then
-            voicePanel.Visible = false
-        end
+        friendPanel.Visible = true
+        voicePanel.Visible = false
         if stopVoiceMonitor then stopVoiceMonitor() end
         body.Visible = false
         friendSearchBox:ReleaseFocus()
         refreshFriendList()
-        animatePopup(friendPanel, true)
     end
 end)
 
