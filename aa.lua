@@ -1,5 +1,5 @@
 --[[
-    SEAMUWW V29 - GLASS UI + LIVE VEHICLE COORDINATES / ระบบบิน / ยานพาหนะ / เครื่องมือ
+    SEAMUWW V30 - SKY ROUTE TO PLAYERS AND SAVED LOCATIONS / ระบบบิน / ยานพาหนะ / เครื่องมือ
     LocalScript ไฟล์เดียว: GUI SeaMuww พร้อมระบบบิน บูสต์รถ ทะลุด้านหน้า OnWater ค้นหาผู้เล่น และเดินทางบนฟ้าด้วยรถเท่านั้น ความเร็วคงที่ 200 กม./ชม. ไม่มีเอฟเฟกต์ และไม่ล็อกสถานะ Humanoid พร้อมตรวจสอบไมโครโฟน
 
     Install in StarterPlayer > StarterPlayerScripts.
@@ -106,7 +106,7 @@ frame.BackgroundColor3 = COLORS.panel
 frame.BackgroundTransparency = 0.38
 frame.BorderSizePixel = 0
 frame.Position = UDim2.new(0.04, -16, 0.08, 12)
-frame.Size = UDim2.fromOffset(340, 526)
+frame.Size = UDim2.fromOffset(340, 566)
 frame.ClipsDescendants = true
 frame.ZIndex = 1
 frame.Parent = gui
@@ -371,7 +371,7 @@ do
 
     makeCard("FlightCard", UDim2.fromOffset(12, 10), UDim2.fromOffset(316, 142))
     makeCard("VehicleCard", UDim2.fromOffset(12, 160), UDim2.fromOffset(316, 266))
-    makeCard("ToolsCard", UDim2.fromOffset(12, 428), UDim2.fromOffset(316, 44))
+    makeCard("ToolsCard", UDim2.fromOffset(12, 428), UDim2.fromOffset(316, 84))
 end
 
 local function makeButton(name, text, position, size, background)
@@ -782,10 +782,19 @@ do
     end
 end
 
+STATE.teleportLocationButton = makeButton(
+    "TeleportLocations",
+    "วาปสถานที่",
+    UDim2.fromOffset(24, 434),
+    UDim2.fromOffset(292, 30),
+    COLORS.activeBlue
+)
+STATE.teleportLocationButton.TextSize = 10
+
 local voiceMonitorButton = makeButton(
     "VoiceMonitor",
     "ไมค์  /  ผู้พูด",
-    UDim2.fromOffset(24, 434),
+    UDim2.fromOffset(24, 474),
     UDim2.fromOffset(292, 32),
     COLORS.button
 )
@@ -1208,7 +1217,7 @@ attachPopupMotion(STATE.voicePanel)
 
 --// COLLAPSE / EXPAND --------------------------------------------------------
 STATE.expanded = true
-STATE.expandedSize = UDim2.fromOffset(340, 526)
+STATE.expandedSize = UDim2.fromOffset(340, 566)
 STATE.collapsedSize = UDim2.fromOffset(340, 54)
 STATE.collapseTween = nil
 collapseButton.Activated:Connect(function()
@@ -1657,6 +1666,15 @@ STATE.selectedPlayer = nil
 STATE.friendRows = {}
 STATE.friendStatusCache = {}
 STATE.friendPanelMode = "marker"
+STATE.teleportLocations = {
+    {name = "ขายปลา", position = Vector3.new(-12.1, 3.2, -30.2)},
+    {name = "ตกปลาเกาะตะปู", position = Vector3.new(1497, 92.3, 1046)},
+    {name = "ตกปลาเกาะหิน", position = Vector3.new(199.8, 6.2, -726.5)},
+    {name = "ร้านขายของทั่วไป", position = Vector3.new(-751, 6.4, 1274.5)},
+    {name = "แพ1", position = Vector3.new(3.1, 3.2, 284.5)},
+    {name = "แพ2", position = Vector3.new(128, 3.2, 183)},
+    {name = "ร้านอาหาร", position = Vector3.new(33.2, 7.2, 540.6)},
+}
 
 local function clearPlayerMarker()
     STATE.selectedPlayer = nil
@@ -1829,7 +1847,13 @@ local function getVehicleVerticalBounds(vehicleModel, vehicleRoot)
     return minY, maxY, parts
 end
 
-local function teleportToPlayer(targetPlayer)
+local function teleportToPlayer(targetPlayer, locationData)
+    local isLocation = type(locationData) == "table"
+        and type(locationData.name) == "string"
+        and typeof(locationData.position) == "Vector3"
+    local destinationName = isLocation and locationData.name
+        or (targetPlayer and targetPlayer.DisplayName or "ปลายทาง")
+
     local function showTeleportError(message)
         friendPanelHint.Text = message
         friendPanelHint.TextColor3 = COLORS.red
@@ -1839,8 +1863,9 @@ local function teleportToPlayer(targetPlayer)
     if STATE.teleportInProgress then
         return showTeleportError("กำลังเดินทางอยู่ รอสักครู่")
     end
-    if not targetPlayer or targetPlayer == player or targetPlayer.Parent ~= Players then
-        return showTeleportError("ไม่พบผู้เล่นที่เลือก")
+    if not isLocation
+        and (not targetPlayer or targetPlayer == player or targetPlayer.Parent ~= Players) then
+        return showTeleportError("ไม่พบผู้เล่นหรือสถานที่ปลายทาง")
     end
 
     local character = player.Character
@@ -1875,14 +1900,19 @@ local function teleportToPlayer(targetPlayer)
     -- The existing vehicle HUD uses 1.008 km/h per stud/second.
     local travelSpeed = 200 / 1.008
 
-    local targetCharacter = targetPlayer.Character
+    local targetCharacter = nil
+    if not isLocation then
+        targetCharacter = targetPlayer.Character
+    end
     local targetHumanoid = targetCharacter and targetCharacter:FindFirstChildOfClass("Humanoid")
     local targetRoot = targetCharacter and (
         targetCharacter:FindFirstChild("HumanoidRootPart")
         or targetCharacter.PrimaryPart
     )
-    if not targetHumanoid or targetHumanoid.Health <= 0
-        or not targetRoot or not targetRoot:IsA("BasePart") then
+    if not isLocation and (
+        not targetHumanoid or targetHumanoid.Health <= 0
+        or not targetRoot or not targetRoot:IsA("BasePart")
+    ) then
         return showTeleportError("ผู้เล่นยังไม่มีตัวละคร")
     end
 
@@ -1941,10 +1971,20 @@ local function teleportToPlayer(targetPlayer)
     friendPanelHint.TextColor3 = COLORS.cyan
 
     local function transitIsValid()
-        return player.Parent == Players
+        local destinationValid = isLocation or (
+            targetPlayer ~= nil
             and targetPlayer.Parent == Players
-            and player.Character == character
             and targetPlayer.Character == targetCharacter
+            and targetCharacter ~= nil
+            and targetCharacter.Parent ~= nil
+            and targetHumanoid ~= nil
+            and targetHumanoid.Parent ~= nil
+            and targetHumanoid.Health > 0
+            and targetRoot ~= nil
+            and targetRoot.Parent ~= nil
+        )
+        return player.Parent == Players
+            and player.Character == character
             and character.Parent ~= nil
             and humanoid.Parent ~= nil
             and humanoid.Health > 0
@@ -1952,10 +1992,7 @@ local function teleportToPlayer(targetPlayer)
             and seatPart.Parent ~= nil
             and vehicleRoot.Parent ~= nil
             and vehicleModel.Parent ~= nil
-            and targetCharacter.Parent ~= nil
-            and targetHumanoid.Parent ~= nil
-            and targetHumanoid.Health > 0
-            and targetRoot.Parent ~= nil
+            and destinationValid
     end
 
     local function getSkyRootY(surfaceY)
@@ -2045,9 +2082,24 @@ local function teleportToPlayer(targetPlayer)
         return completed and part.Parent ~= nil
     end
 
+    local teleportIgnoreList = {character, vehicleModel}
+    if targetCharacter then
+        table.insert(teleportIgnoreList, targetCharacter)
+    end
+
     local function getCurrentLanding()
         if not transitIsValid() then
             return nil
+        end
+
+        if isLocation then
+            local locationPosition = locationData.position
+            local groundY = findTeleportGroundY(
+                locationPosition,
+                teleportIgnoreList,
+                locationPosition.Y - rootToBottomOffset
+            )
+            return nil, locationPosition, groundY
         end
 
         local liveTargetRoot = targetCharacter:FindFirstChild("HumanoidRootPart")
@@ -2064,7 +2116,7 @@ local function teleportToPlayer(targetPlayer)
             - (liveTargetRoot.Size.Y * 0.5)
         local groundY = findTeleportGroundY(
             offsetPosition,
-            {character, vehicleModel, targetCharacter},
+            teleportIgnoreList,
             targetFootY
         )
         return liveTargetRoot, offsetPosition, groundY
@@ -2209,15 +2261,15 @@ local function teleportToPlayer(targetPlayer)
         end
 
         local landingTargetRoot, landingOffsetPosition, landingGroundY = getCurrentLanding()
-        if not landingTargetRoot or not landingOffsetPosition then
-            error("ไม่พบตำแหน่งเพื่อน")
+        if (not isLocation and not landingTargetRoot) or not landingOffsetPosition then
+            error("ไม่พบตำแหน่งปลายทาง")
         end
         local targetSkyY = getSkyRootY(landingGroundY)
         if not targetSkyY then
             error("ไม่สามารถคำนวณระดับฟ้าเหนือจุดหมายได้")
         end
 
-        friendPanelHint.Text = "กำลังเดินทาง 200 กม./ชม. ไปหา " .. targetPlayer.DisplayName .. "..."
+        friendPanelHint.Text = "กำลังเดินทาง 200 กม./ชม. ไป " .. destinationName .. "..."
         friendPanelHint.TextColor3 = COLORS.cyan
 
         local startSkyPosition = vehicleRoot.Position
@@ -2246,7 +2298,7 @@ local function teleportToPlayer(targetPlayer)
                 + (landingGroundY - startGroundY) * alpha
             local sampleGroundY = findTeleportGroundY(
                 Vector3.new(x, expectedGroundY, z),
-                {character, vehicleModel, targetCharacter},
+                teleportIgnoreList,
                 expectedGroundY
             )
             lastKnownGroundY = sampleGroundY
@@ -2275,8 +2327,8 @@ local function teleportToPlayer(targetPlayer)
 
         -- Re-read the selected player's position before the vehicle emerges.
         local latestTargetRoot, latestLandingOffset, latestGroundY = getCurrentLanding()
-        if not latestTargetRoot or not latestLandingOffset then
-            error("ไม่พบตำแหน่งเพื่อนปลายทาง")
+        if (not isLocation and not latestTargetRoot) or not latestLandingOffset then
+            error("ไม่พบตำแหน่งปลายทาง")
         end
         lastKnownGroundY = latestGroundY
         local latestSkyY = getSkyRootY(latestGroundY)
@@ -2306,7 +2358,9 @@ local function teleportToPlayer(targetPlayer)
             latestGroundY + rootToBottomOffset,
             latestLandingOffset.Z
         )
-        local faceDirection = latestTargetRoot.Position - landingRootPosition
+        local faceDirection = latestTargetRoot
+            and (latestTargetRoot.Position - landingRootPosition)
+            or vehicleRoot.CFrame.LookVector
         local emergeCFrame = makeTeleportFacingCFrame(
             landingRootPosition,
             faceDirection,
@@ -2336,7 +2390,7 @@ local function teleportToPlayer(targetPlayer)
         return showTeleportError(message)
     end
 
-    friendPanelHint.Text = "ถึง " .. targetPlayer.DisplayName .. " แล้ว"
+    friendPanelHint.Text = "ถึง " .. destinationName .. " แล้ว"
     friendPanelHint.TextColor3 = COLORS.green
     return true
 end
@@ -2915,6 +2969,67 @@ end
 local function refreshFriendList()
     clearFriendRows()
 
+    if STATE.friendPanelMode == "locations" then
+        friendCountLabel.Text = string.format(
+            "สถานที่  •  %d จุด",
+            #STATE.teleportLocations
+        )
+        for index, location in ipairs(STATE.teleportLocations) do
+            local row = Instance.new("TextButton")
+            row.Name = "Location_" .. tostring(index)
+            row.LayoutOrder = index
+            row.Size = UDim2.new(1, -10, 0, 40)
+            row.BackgroundColor3 = COLORS.button
+            row.BackgroundTransparency = 0.24
+            row.BorderSizePixel = 0
+            row.AutoButtonColor = true
+            row.Font = Enum.Font.GothamBold
+            row.Text = location.name
+            row.TextColor3 = COLORS.text
+            row.TextSize = 10
+            row.TextXAlignment = Enum.TextXAlignment.Left
+            row.TextYAlignment = Enum.TextYAlignment.Top
+            row.ZIndex = 22
+            row.Parent = friendList
+            addCorner(row, 7)
+
+            local rowPadding = Instance.new("UIPadding")
+            rowPadding.PaddingLeft = UDim.new(0, 9)
+            rowPadding.PaddingTop = UDim.new(0, 5)
+            rowPadding.Parent = row
+
+            local coordinateLabel = Instance.new("TextLabel")
+            coordinateLabel.Name = "Coordinates"
+            coordinateLabel.BackgroundTransparency = 1
+            coordinateLabel.Position = UDim2.fromOffset(9, 21)
+            coordinateLabel.Size = UDim2.new(1, -18, 0, 13)
+            coordinateLabel.Font = Enum.Font.Gotham
+            coordinateLabel.Text = string.format(
+                "X %.1f   Y %.1f   Z %.1f",
+                location.position.X,
+                location.position.Y,
+                location.position.Z
+            )
+            coordinateLabel.TextColor3 = COLORS.cyan
+            coordinateLabel.TextSize = 8
+            coordinateLabel.TextXAlignment = Enum.TextXAlignment.Left
+            coordinateLabel.ZIndex = 23
+            coordinateLabel.Parent = row
+
+            row.Activated:Connect(function()
+                if STATE.teleportInProgress then
+                    friendPanelHint.Text = "กำลังเดินทางอยู่ รอสักครู่"
+                    friendPanelHint.TextColor3 = COLORS.red
+                    return
+                end
+                teleportToPlayer(nil, location)
+            end)
+
+            table.insert(STATE.friendRows, row)
+        end
+        return
+    end
+
     local query = string.lower(friendSearchBox.Text or "")
     local candidates = {}
 
@@ -3021,12 +3136,28 @@ local function openFriendPanel(mode)
     STATE.friendPanelMode = mode
     if mode == "teleport" then
         friendHeader.Text = "วาปไปหาเพื่อน"
-        friendPanelHint.Text = "เลือกเพื่อน • ต้องนั่งรถและรถต้องเคลื่อนที่"
+        friendPanelHint.Text = "เลือกเพื่อน • ต้องนั่งรถก่อน"
         clearMarkerButton.Visible = false
+        friendSearchBox.Visible = true
+        friendCountLabel.Position = UDim2.fromOffset(12, 88)
+        friendList.Position = UDim2.fromOffset(10, 150)
+        friendList.Size = UDim2.fromOffset(292, 250)
+    elseif mode == "locations" then
+        friendHeader.Text = "วาปสถานที่"
+        friendPanelHint.Text = "เลือกจุดหมาย • รถเดินทางบนฟ้า 200 กม./ชม."
+        clearMarkerButton.Visible = false
+        friendSearchBox.Visible = false
+        friendCountLabel.Position = UDim2.fromOffset(12, 48)
+        friendList.Position = UDim2.fromOffset(10, 76)
+        friendList.Size = UDim2.fromOffset(292, 324)
     else
         friendHeader.Text = "ค้นหาผู้เล่น"
         friendPanelHint.Text = "แตะชื่อเพื่อปักหมุด"
         clearMarkerButton.Visible = true
+        friendSearchBox.Visible = true
+        friendCountLabel.Position = UDim2.fromOffset(12, 88)
+        friendList.Position = UDim2.fromOffset(10, 150)
+        friendList.Size = UDim2.fromOffset(292, 250)
     end
     friendPanelHint.TextColor3 = COLORS.muted
 
@@ -3059,6 +3190,25 @@ teleportFriendButton.Activated:Connect(function()
     end
 
     openFriendPanel("teleport")
+end)
+
+STATE.teleportLocationButton.Activated:Connect(function()
+    local character = player.Character
+    local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+    local seatPart = humanoid and humanoid.SeatPart
+    local isVehicleSeat = seatPart and seatPart:IsA("VehicleSeat")
+    local isDetectedVehicle = seatPart
+        and vehicleState
+        and vehicleState.seatPart == seatPart
+        and vehicleState.isVehicle == true
+
+    if not seatPart or (not isVehicleSeat and not isDetectedVehicle) then
+        vehicleStatus.Text = "วาปสถานที่: ต้องนั่งรถก่อน"
+        vehicleStatus.TextColor3 = COLORS.red
+        return
+    end
+
+    openFriendPanel("locations")
 end)
 
 friendCloseButton.Activated:Connect(closeFriendPanel)
