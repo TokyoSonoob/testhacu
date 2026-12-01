@@ -1,5 +1,5 @@
 --[[
-    SEAMUWW V19 - ระบบบิน / ยานพาหนะ / เครื่องมือ
+    SEAMUWW V20 - ระบบบิน / ยานพาหนะ / เครื่องมือ
     LocalScript ไฟล์เดียว: GUI SeaMuww พร้อมระบบบิน บูสต์รถ ทะลุด้านหน้า OnWater ค้นหาผู้เล่น และตรวจสอบไมโครโฟน
 
     Install in StarterPlayer > StarterPlayerScripts.
@@ -63,22 +63,22 @@ end
 
 --// THEME --------------------------------------------------------------------
 local COLORS = {
-    panel = Color3.fromRGB(11, 10, 20),
-    panelTop = Color3.fromRGB(25, 18, 45),
-    panelInner = Color3.fromRGB(18, 20, 38),
-    purple = Color3.fromRGB(164, 105, 255),
-    purpleDark = Color3.fromRGB(100, 62, 180),
-    blue = Color3.fromRGB(76, 137, 255),
-    cyan = Color3.fromRGB(105, 193, 255),
-    text = Color3.fromRGB(240, 236, 255),
-    muted = Color3.fromRGB(160, 153, 184),
-    green = Color3.fromRGB(100, 224, 177),
+    panel = Color3.fromRGB(7, 8, 16),
+    panelTop = Color3.fromRGB(18, 14, 34),
+    panelInner = Color3.fromRGB(16, 19, 34),
+    purple = Color3.fromRGB(157, 92, 255),
+    purpleDark = Color3.fromRGB(91, 58, 158),
+    blue = Color3.fromRGB(69, 130, 255),
+    cyan = Color3.fromRGB(91, 202, 255),
+    text = Color3.fromRGB(244, 245, 255),
+    muted = Color3.fromRGB(145, 151, 174),
+    green = Color3.fromRGB(101, 225, 195),
     red = Color3.fromRGB(255, 112, 145),
-    button = Color3.fromRGB(31, 26, 51),
-    disabled = Color3.fromRGB(36, 32, 49),
-    activeGreen = Color3.fromRGB(25, 67, 58),
-    activeBlue = Color3.fromRGB(27, 51, 88),
-    track = Color3.fromRGB(55, 45, 82),
+    button = Color3.fromRGB(27, 25, 46),
+    disabled = Color3.fromRGB(29, 29, 46),
+    activeGreen = Color3.fromRGB(20, 55, 66),
+    activeBlue = Color3.fromRGB(27, 43, 78),
+    track = Color3.fromRGB(48, 41, 75),
 }
 
 --// GUI ----------------------------------------------------------------------
@@ -93,31 +93,83 @@ gui.Parent = playerGui
 local frame = Instance.new("Frame")
 frame.Name = "MainFrame"
 frame.Active = true
+frame.AnchorPoint = Vector2.new(0, 0)
 frame.BackgroundColor3 = COLORS.panel
 frame.BorderSizePixel = 0
-frame.Position = UDim2.new(0.08, 0, 0.30, 0)
-frame.Size = UDim2.fromOffset(306, 398)
+frame.Position = UDim2.new(0.04, 0, 0.08, 0)
+frame.Size = UDim2.fromOffset(340, 526)
 frame.ClipsDescendants = true
+frame.ZIndex = 1
 frame.Parent = gui
 
 local frameScale = Instance.new("UIScale")
-frameScale.Scale = 0.96
+frameScale.Scale = 0.94
 frameScale.Parent = frame
 
-TweenService:Create(
-    frameScale,
-    TweenInfo.new(0.20, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
-    {Scale = 1}
-):Play()
+do
+    local scaleTween
+    local viewportScaleConnection
+
+    local function updateResponsiveScale()
+        local camera = workspace.CurrentCamera
+        if not camera then
+            return
+        end
+
+        local viewport = camera.ViewportSize
+        local targetScale = math.clamp(
+            math.min(1, (viewport.X - 20) / 340, (viewport.Y - 20) / 526),
+            0.72,
+            1
+        )
+
+        if scaleTween then
+            scaleTween:Cancel()
+        end
+        scaleTween = TweenService:Create(
+            frameScale,
+            TweenInfo.new(0.20, Enum.EasingStyle.Quart, Enum.EasingDirection.Out),
+            {Scale = targetScale}
+        )
+        scaleTween:Play()
+    end
+
+    local function bindViewportCamera(camera)
+        if viewportScaleConnection then
+            viewportScaleConnection:Disconnect()
+            viewportScaleConnection = nil
+        end
+        if camera then
+            viewportScaleConnection = camera:GetPropertyChangedSignal("ViewportSize"):Connect(updateResponsiveScale)
+        end
+        updateResponsiveScale()
+    end
+
+    bindViewportCamera(workspace.CurrentCamera)
+    workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(function()
+        bindViewportCamera(workspace.CurrentCamera)
+    end)
+end
 
 local frameCorner = Instance.new("UICorner")
-frameCorner.CornerRadius = UDim.new(0, 13)
+frameCorner.CornerRadius = UDim.new(0, 18)
 frameCorner.Parent = frame
+
+do
+    local gradient = Instance.new("UIGradient")
+    gradient.Color = ColorSequence.new({
+        ColorSequenceKeypoint.new(0, Color3.fromRGB(13, 11, 25)),
+        ColorSequenceKeypoint.new(0.55, Color3.fromRGB(9, 12, 24)),
+        ColorSequenceKeypoint.new(1, Color3.fromRGB(12, 17, 32)),
+    })
+    gradient.Rotation = 28
+    gradient.Parent = frame
+end
 
 local frameStroke = Instance.new("UIStroke")
 frameStroke.Color = COLORS.blue
-frameStroke.Thickness = 1.2
-frameStroke.Transparency = 0.24
+frameStroke.Thickness = 1.5
+frameStroke.Transparency = 0.18
 frameStroke.Parent = frame
 
 local topBar = Instance.new("Frame")
@@ -125,59 +177,103 @@ topBar.Name = "TopBar"
 topBar.Active = true
 topBar.BackgroundColor3 = COLORS.panelTop
 topBar.BorderSizePixel = 0
-topBar.Size = UDim2.new(1, 0, 0, 43)
+topBar.Size = UDim2.new(1, 0, 0, 54)
+topBar.ZIndex = 4
 topBar.Parent = frame
 
 local topCorner = Instance.new("UICorner")
-topCorner.CornerRadius = UDim.new(0, 13)
+topCorner.CornerRadius = UDim.new(0, 18)
 topCorner.Parent = topBar
+
+do
+    local gradient = Instance.new("UIGradient")
+    gradient.Color = ColorSequence.new({
+        ColorSequenceKeypoint.new(0, Color3.fromRGB(42, 22, 72)),
+        ColorSequenceKeypoint.new(0.52, Color3.fromRGB(25, 25, 61)),
+        ColorSequenceKeypoint.new(1, Color3.fromRGB(18, 43, 78)),
+    })
+    gradient.Rotation = 0
+    gradient.Parent = topBar
+end
 
 local title = Instance.new("TextLabel")
 title.Name = "Title"
 title.BackgroundTransparency = 1
-title.Position = UDim2.fromOffset(14, 5)
-title.Size = UDim2.fromOffset(180, 19)
+title.Position = UDim2.fromOffset(16, 7)
+title.Size = UDim2.fromOffset(190, 24)
 title.Font = Enum.Font.GothamBold
 title.Text = "SeaMuww"
 title.TextColor3 = COLORS.text
-title.TextSize = 15
+title.TextSize = 18
 title.TextXAlignment = Enum.TextXAlignment.Left
+title.ZIndex = 5
 title.Parent = topBar
 
 local subtitle = Instance.new("TextLabel")
 subtitle.Name = "Subtitle"
 subtitle.BackgroundTransparency = 1
-subtitle.Position = UDim2.fromOffset(15, 24)
-subtitle.Size = UDim2.fromOffset(210, 13)
+subtitle.Position = UDim2.fromOffset(17, 31)
+subtitle.Size = UDim2.fromOffset(210, 14)
 subtitle.Font = Enum.Font.GothamMedium
-subtitle.Text = "ระบบบิน • ยานพาหนะ • เครื่องมือ"
-subtitle.TextColor3 = COLORS.muted
+subtitle.Text = "FLIGHT  •  DRIVE  •  TOOLS"
+subtitle.TextColor3 = COLORS.cyan
 subtitle.TextSize = 8
 subtitle.TextXAlignment = Enum.TextXAlignment.Left
+subtitle.ZIndex = 5
 subtitle.Parent = topBar
+
+do
+    local dot = Instance.new("Frame")
+    dot.Name = "StatusDot"
+    dot.Position = UDim2.new(1, -69, 0, 21)
+    dot.Size = UDim2.fromOffset(7, 7)
+    dot.BackgroundColor3 = COLORS.cyan
+    dot.BorderSizePixel = 0
+    dot.ZIndex = 5
+    dot.Parent = topBar
+    local corner = Instance.new("UICorner")
+    corner.CornerRadius = UDim.new(1, 0)
+    corner.Parent = dot
+end
 
 local collapseButton = Instance.new("TextButton")
 collapseButton.Name = "Collapse"
-collapseButton.Position = UDim2.new(1, -39, 0, 7)
-collapseButton.Size = UDim2.fromOffset(28, 28)
+collapseButton.Position = UDim2.new(1, -43, 0, 12)
+collapseButton.Size = UDim2.fromOffset(29, 29)
 collapseButton.BackgroundColor3 = COLORS.button
 collapseButton.BorderSizePixel = 0
 collapseButton.Font = Enum.Font.GothamBold
-collapseButton.Text = "-"
+collapseButton.Text = "−"
 collapseButton.TextColor3 = COLORS.text
 collapseButton.TextSize = 18
-collapseButton.AutoButtonColor = true
+collapseButton.AutoButtonColor = false
+collapseButton.ZIndex = 6
 collapseButton.Parent = topBar
 
 local collapseCorner = Instance.new("UICorner")
-collapseCorner.CornerRadius = UDim.new(0, 8)
+collapseCorner.CornerRadius = UDim.new(0, 9)
 collapseCorner.Parent = collapseButton
+
+do
+    local accent = Instance.new("Frame")
+    accent.Name = "AccentLine"
+    accent.Position = UDim2.new(0, 14, 1, -2)
+    accent.Size = UDim2.new(1, -28, 0, 2)
+    accent.BackgroundColor3 = COLORS.purple
+    accent.BorderSizePixel = 0
+    accent.ZIndex = 6
+    accent.Parent = topBar
+    local gradient = Instance.new("UIGradient")
+    gradient.Color = ColorSequence.new(COLORS.purple, COLORS.cyan)
+    gradient.Parent = accent
+end
 
 local body = Instance.new("Frame")
 body.Name = "Body"
 body.BackgroundTransparency = 1
-body.Position = UDim2.fromOffset(0, 43)
-body.Size = UDim2.new(1, 0, 1, -43)
+body.Position = UDim2.fromOffset(0, 54)
+body.Size = UDim2.new(1, 0, 1, -54)
+body.ZIndex = 1
 body.Parent = frame
 
 local function addCorner(object, radius)
@@ -196,6 +292,36 @@ local function addStroke(object, color, transparency)
     return stroke
 end
 
+addStroke(collapseButton, COLORS.purple, 0.42)
+
+do
+    local function makeCard(name, position, size)
+        local card = Instance.new("Frame")
+        card.Name = name
+        card.Position = position
+        card.Size = size
+        card.BackgroundColor3 = COLORS.panelInner
+        card.BackgroundTransparency = 0.10
+        card.BorderSizePixel = 0
+        card.ZIndex = 1
+        card.Parent = body
+        addCorner(card, 13)
+        addStroke(card, COLORS.purpleDark, 0.72)
+
+        local gradient = Instance.new("UIGradient")
+        gradient.Color = ColorSequence.new({
+            ColorSequenceKeypoint.new(0, Color3.fromRGB(24, 20, 43)),
+            ColorSequenceKeypoint.new(1, Color3.fromRGB(15, 24, 43)),
+        })
+        gradient.Rotation = 22
+        gradient.Parent = card
+    end
+
+    makeCard("FlightCard", UDim2.fromOffset(12, 10), UDim2.fromOffset(316, 142))
+    makeCard("VehicleCard", UDim2.fromOffset(12, 160), UDim2.fromOffset(316, 260))
+    makeCard("ToolsCard", UDim2.fromOffset(12, 428), UDim2.fromOffset(316, 44))
+end
+
 local function makeButton(name, text, position, size, background)
     local button = Instance.new("TextButton")
     button.Name = name
@@ -207,12 +333,13 @@ local function makeButton(name, text, position, size, background)
     button.Font = Enum.Font.GothamMedium
     button.Text = text
     button.TextColor3 = COLORS.text
-    button.TextSize = 10
+    button.TextSize = 11
     button.TextWrapped = true
+    button.ZIndex = 3
     button.Parent = body
-    addCorner(button, 8)
+    addCorner(button, 9)
 
-    local buttonStroke = addStroke(button, COLORS.purple, 0.68)
+    local buttonStroke = addStroke(button, COLORS.blue, 0.72)
     local buttonScale = Instance.new("UIScale")
     buttonScale.Scale = 1
     buttonScale.Parent = button
@@ -226,11 +353,11 @@ local function makeButton(name, text, position, size, background)
     end
 
     button.MouseEnter:Connect(function()
-        animateScale(1.015, 0.10)
+        animateScale(1.018, 0.10)
         TweenService:Create(
             buttonStroke,
             TweenInfo.new(0.10, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
-            {Transparency = 0.30}
+            {Transparency = 0.24, Color = COLORS.cyan}
         ):Play()
     end)
 
@@ -239,7 +366,7 @@ local function makeButton(name, text, position, size, background)
         TweenService:Create(
             buttonStroke,
             TweenInfo.new(0.10, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
-            {Transparency = 0.68}
+            {Transparency = 0.72, Color = COLORS.blue}
         ):Play()
     end)
 
@@ -255,158 +382,200 @@ local function makeButton(name, text, position, size, background)
     return button
 end
 
+-- Main cards keep the controls separated and easy to scan.
+
 local flyButton = makeButton(
     "FlyToggle",
-    "FLY  |  OFF",
-    UDim2.fromOffset(13, 10),
-    UDim2.fromOffset(280, 36),
+    "บิน  •  ปิด",
+    UDim2.fromOffset(24, 22),
+    UDim2.fromOffset(292, 40),
     COLORS.button
 )
+flyButton.TextSize = 13
+do
+    local accent = Instance.new("Frame")
+    accent.Name = "Accent"
+    accent.Position = UDim2.fromOffset(0, 0)
+    accent.Size = UDim2.new(0, 4, 1, 0)
+    accent.BackgroundColor3 = COLORS.purple
+    accent.BorderSizePixel = 0
+    accent.ZIndex = 4
+    accent.Parent = flyButton
+    addCorner(accent, 4)
+    local gradient = Instance.new("UIGradient")
+    gradient.Color = ColorSequence.new(COLORS.purple, COLORS.blue)
+    gradient.Rotation = 90
+    gradient.Parent = accent
+end
 
 local speedCaption = Instance.new("TextLabel")
 speedCaption.Name = "SpeedCaption"
 speedCaption.BackgroundTransparency = 1
-speedCaption.Position = UDim2.fromOffset(15, 51)
-speedCaption.Size = UDim2.fromOffset(35, 30)
+speedCaption.Position = UDim2.fromOffset(25, 73)
+speedCaption.Size = UDim2.fromOffset(44, 29)
 speedCaption.Font = Enum.Font.GothamBold
-speedCaption.Text = "เร็ว"
+speedCaption.Text = "สปีด"
 speedCaption.TextColor3 = COLORS.muted
-speedCaption.TextSize = 9
+speedCaption.TextSize = 10
 speedCaption.TextXAlignment = Enum.TextXAlignment.Left
+speedCaption.ZIndex = 3
 speedCaption.Parent = body
 
 local minusButton = makeButton(
     "Minus",
-    "-",
-    UDim2.fromOffset(54, 51),
-    UDim2.fromOffset(35, 30),
+    "−",
+    UDim2.fromOffset(75, 72),
+    UDim2.fromOffset(38, 30),
     COLORS.button
 )
 minusButton.TextSize = 20
 
 local speedLabel = Instance.new("TextLabel")
 speedLabel.Name = "Speed"
-speedLabel.Position = UDim2.fromOffset(96, 51)
-speedLabel.Size = UDim2.fromOffset(52, 30)
+speedLabel.Position = UDim2.fromOffset(120, 72)
+speedLabel.Size = UDim2.fromOffset(56, 30)
 speedLabel.BackgroundColor3 = COLORS.button
 speedLabel.BorderSizePixel = 0
 speedLabel.Font = Enum.Font.GothamBold
 speedLabel.TextColor3 = COLORS.text
-speedLabel.TextSize = 15
+speedLabel.TextSize = 16
 speedLabel.Text = "1"
+speedLabel.ZIndex = 3
 speedLabel.Parent = body
 addCorner(speedLabel, 9)
-addStroke(speedLabel, COLORS.purple, 0.55)
+addStroke(speedLabel, COLORS.purple, 0.42)
 
 local plusButton = makeButton(
     "Plus",
     "+",
-    UDim2.fromOffset(155, 51),
-    UDim2.fromOffset(35, 30),
+    UDim2.fromOffset(184, 72),
+    UDim2.fromOffset(38, 30),
     COLORS.button
 )
-plusButton.TextSize = 20
+plusButton.TextSize = 19
 
 local speedUnit = Instance.new("TextLabel")
 speedUnit.BackgroundTransparency = 1
-speedUnit.Position = UDim2.fromOffset(198, 51)
-speedUnit.Size = UDim2.fromOffset(48, 30)
-speedUnit.Font = Enum.Font.GothamMedium
-speedUnit.Text = "ระดับ"
-speedUnit.TextColor3 = COLORS.muted
+speedUnit.Position = UDim2.fromOffset(232, 72)
+speedUnit.Size = UDim2.fromOffset(65, 30)
+speedUnit.Font = Enum.Font.GothamBold
+speedUnit.Text = "LEVEL"
+speedUnit.TextColor3 = COLORS.cyan
 speedUnit.TextSize = 9
+speedUnit.TextXAlignment = Enum.TextXAlignment.Left
+speedUnit.ZIndex = 3
 speedUnit.Parent = body
 
 local upButton = makeButton(
     "AscendButton",
-    "ขึ้น",
-    UDim2.fromOffset(13, 88),
-    UDim2.fromOffset(136, 30),
+    "▲  ขึ้น",
+    UDim2.fromOffset(24, 110),
+    UDim2.fromOffset(142, 30),
     COLORS.button
 )
 upButton.TextSize = 11
 
 local downButton = makeButton(
     "DescendButton",
-    "ลง",
-    UDim2.fromOffset(157, 88),
-    UDim2.fromOffset(136, 30),
+    "▼  ลง",
+    UDim2.fromOffset(174, 110),
+    UDim2.fromOffset(142, 30),
     COLORS.button
 )
-downButton.TextSize = 10
+downButton.TextSize = 11
 
-local separator = Instance.new("Frame")
-separator.Name = "Separator"
-separator.Position = UDim2.fromOffset(13, 124)
-separator.Size = UDim2.fromOffset(280, 1)
-separator.BackgroundColor3 = COLORS.purpleDark
-separator.BackgroundTransparency = 0.35
-separator.BorderSizePixel = 0
-separator.Parent = body
+do
+    local separator = Instance.new("Frame")
+    separator.Name = "Separator"
+    separator.Position = UDim2.fromOffset(24, 160)
+    separator.Size = UDim2.fromOffset(292, 1)
+    separator.BackgroundColor3 = COLORS.purpleDark
+    separator.BackgroundTransparency = 0.35
+    separator.BorderSizePixel = 0
+    separator.ZIndex = 2
+    separator.Parent = body
 
-local vehicleTitle = Instance.new("TextLabel")
-vehicleTitle.Name = "VehicleTitle"
-vehicleTitle.BackgroundTransparency = 1
-vehicleTitle.Position = UDim2.fromOffset(15, 130)
-vehicleTitle.Size = UDim2.fromOffset(276, 17)
-vehicleTitle.Font = Enum.Font.GothamBold
-vehicleTitle.Text = "เพิ่มความเร็วรถ"
-vehicleTitle.TextColor3 = COLORS.text
-vehicleTitle.TextSize = 10
-vehicleTitle.TextXAlignment = Enum.TextXAlignment.Left
-vehicleTitle.Parent = body
-vehicleTitle.Visible = false
+    local vehicleTitle = Instance.new("TextLabel")
+    vehicleTitle.Name = "VehicleTitle"
+    vehicleTitle.BackgroundTransparency = 1
+    vehicleTitle.Position = UDim2.fromOffset(24, 168)
+    vehicleTitle.Size = UDim2.fromOffset(292, 15)
+    vehicleTitle.Font = Enum.Font.GothamBold
+    vehicleTitle.Text = "รถ"
+    vehicleTitle.TextColor3 = COLORS.cyan
+    vehicleTitle.TextSize = 9
+    vehicleTitle.TextXAlignment = Enum.TextXAlignment.Left
+    vehicleTitle.ZIndex = 3
+    vehicleTitle.Parent = body
+    vehicleTitle.Visible = true
+end
 
 local vehicleStatus = Instance.new("TextLabel")
 vehicleStatus.Name = "VehicleStatus"
-vehicleStatus.BackgroundColor3 = COLORS.panelInner
+vehicleStatus.BackgroundColor3 = COLORS.button
 vehicleStatus.BorderSizePixel = 0
-vehicleStatus.Position = UDim2.fromOffset(13, 208)
-vehicleStatus.Size = UDim2.fromOffset(280, 24)
+vehicleStatus.Position = UDim2.fromOffset(24, 188)
+vehicleStatus.Size = UDim2.fromOffset(292, 25)
 vehicleStatus.Font = Enum.Font.GothamMedium
-vehicleStatus.Text = "ไม่ได้อยู่บนรถ"
+vehicleStatus.Text = "ยังไม่ขึ้นรถ"
 vehicleStatus.TextColor3 = COLORS.muted
 vehicleStatus.TextSize = 9
 vehicleStatus.TextWrapped = false
 vehicleStatus.TextTruncate = Enum.TextTruncate.AtEnd
+vehicleStatus.TextXAlignment = Enum.TextXAlignment.Left
+vehicleStatus.ZIndex = 3
 vehicleStatus.Parent = body
 addCorner(vehicleStatus, 8)
+do
+    local padding = Instance.new("UIPadding")
+    padding.PaddingLeft = UDim.new(0, 10)
+    padding.PaddingRight = UDim.new(0, 8)
+    padding.Parent = vehicleStatus
+end
 
 local vehicleSpeedStatus = Instance.new("TextLabel")
 vehicleSpeedStatus.Name = "VehicleSpeedStatus"
-vehicleSpeedStatus.BackgroundColor3 = COLORS.panelInner
+vehicleSpeedStatus.BackgroundColor3 = COLORS.button
 vehicleSpeedStatus.BorderSizePixel = 0
-vehicleSpeedStatus.Position = UDim2.fromOffset(13, 236)
-vehicleSpeedStatus.Size = UDim2.fromOffset(280, 34)
+vehicleSpeedStatus.Position = UDim2.fromOffset(24, 217)
+vehicleSpeedStatus.Size = UDim2.fromOffset(292, 40)
 vehicleSpeedStatus.Font = Enum.Font.GothamMedium
-vehicleSpeedStatus.Text = "ปัจจุบัน: -- สตัด/วิ | -- กม./ชม.\nสูงสุด: -- สตัด/วิ | -- กม./ชม."
+vehicleSpeedStatus.Text = "ปัจจุบัน: -- สตัด/วิ  |  -- กม./ชม.\nสูงสุด: -- สตัด/วิ  |  -- กม./ชม."
 vehicleSpeedStatus.TextColor3 = COLORS.text
 vehicleSpeedStatus.TextSize = 8
 vehicleSpeedStatus.TextXAlignment = Enum.TextXAlignment.Left
 vehicleSpeedStatus.TextYAlignment = Enum.TextYAlignment.Center
 vehicleSpeedStatus.TextWrapped = true
+vehicleSpeedStatus.ZIndex = 3
 vehicleSpeedStatus.Parent = body
 addCorner(vehicleSpeedStatus, 8)
+do
+    local padding = Instance.new("UIPadding")
+    padding.PaddingLeft = UDim.new(0, 10)
+    padding.Parent = vehicleSpeedStatus
+end
 
 local boostValueLabel = Instance.new("TextLabel")
 boostValueLabel.Name = "BoostValue"
 boostValueLabel.BackgroundTransparency = 1
-boostValueLabel.Position = UDim2.fromOffset(15, 276)
-boostValueLabel.Size = UDim2.fromOffset(276, 18)
+boostValueLabel.Position = UDim2.fromOffset(24, 260)
+boostValueLabel.Size = UDim2.fromOffset(292, 16)
 boostValueLabel.Font = Enum.Font.GothamBold
-boostValueLabel.Text = "เพิ่มความเร็ว  +100%"
+boostValueLabel.Text = "บูสต์ +100%"
 boostValueLabel.TextColor3 = COLORS.purple
 boostValueLabel.TextSize = 10
 boostValueLabel.TextXAlignment = Enum.TextXAlignment.Left
+boostValueLabel.ZIndex = 3
 boostValueLabel.Parent = body
 
 local boostTrack = Instance.new("Frame")
 boostTrack.Name = "BoostSlider"
 boostTrack.Active = true
-boostTrack.Position = UDim2.fromOffset(17, 295)
-boostTrack.Size = UDim2.fromOffset(272, 9)
+boostTrack.Position = UDim2.fromOffset(26, 281)
+boostTrack.Size = UDim2.fromOffset(288, 8)
 boostTrack.BackgroundColor3 = COLORS.track
 boostTrack.BorderSizePixel = 0
+boostTrack.ZIndex = 3
 boostTrack.Parent = body
 addCorner(boostTrack, 6)
 
@@ -415,8 +584,14 @@ boostFill.Name = "Fill"
 boostFill.Size = UDim2.new(1 / 3, 0, 1, 0)
 boostFill.BackgroundColor3 = COLORS.purple
 boostFill.BorderSizePixel = 0
+boostFill.ZIndex = 4
 boostFill.Parent = boostTrack
 addCorner(boostFill, 6)
+do
+    local gradient = Instance.new("UIGradient")
+    gradient.Color = ColorSequence.new(COLORS.purple, COLORS.cyan)
+    gradient.Parent = boostFill
+end
 
 local boostKnob = Instance.new("Frame")
 boostKnob.Name = "Knob"
@@ -425,75 +600,76 @@ boostKnob.Position = UDim2.new(1 / 3, 0, 0.5, 0)
 boostKnob.Size = UDim2.fromOffset(17, 17)
 boostKnob.BackgroundColor3 = COLORS.text
 boostKnob.BorderSizePixel = 0
+boostKnob.ZIndex = 5
 boostKnob.Parent = boostTrack
 addCorner(boostKnob, 9)
-addStroke(boostKnob, COLORS.purple, 0.1)
+addStroke(boostKnob, COLORS.purple, 0.05)
 
 local boostMinLabel = Instance.new("TextLabel")
 boostMinLabel.BackgroundTransparency = 1
-boostMinLabel.Position = UDim2.fromOffset(15, 307)
-boostMinLabel.Size = UDim2.fromOffset(45, 13)
+boostMinLabel.Position = UDim2.fromOffset(24, 294)
+boostMinLabel.Size = UDim2.fromOffset(45, 12)
 boostMinLabel.Font = Enum.Font.GothamMedium
 boostMinLabel.Text = "0%"
 boostMinLabel.TextColor3 = COLORS.muted
 boostMinLabel.TextSize = 8
 boostMinLabel.TextXAlignment = Enum.TextXAlignment.Left
+boostMinLabel.ZIndex = 3
 boostMinLabel.Parent = body
 
 local boostMaxLabel = Instance.new("TextLabel")
 boostMaxLabel.BackgroundTransparency = 1
-boostMaxLabel.Position = UDim2.fromOffset(245, 307)
-boostMaxLabel.Size = UDim2.fromOffset(46, 13)
+boostMaxLabel.Position = UDim2.fromOffset(270, 294)
+boostMaxLabel.Size = UDim2.fromOffset(46, 12)
 boostMaxLabel.Font = Enum.Font.GothamMedium
 boostMaxLabel.Text = "300%"
 boostMaxLabel.TextColor3 = COLORS.muted
 boostMaxLabel.TextSize = 8
 boostMaxLabel.TextXAlignment = Enum.TextXAlignment.Right
+boostMaxLabel.ZIndex = 3
 boostMaxLabel.Parent = body
 
 local vehicleButton = makeButton(
     "VehicleBoostToggle",
-    "บูสต์  |  ปิด",
-    UDim2.fromOffset(13, 128),
-    UDim2.fromOffset(136, 34),
+    "บูสต์  •  ปิด",
+    UDim2.fromOffset(24, 314),
+    UDim2.fromOffset(142, 34),
     COLORS.button
 )
 
 local noclipButton = makeButton(
     "NoclipToggle",
-    "ทะลุด้านหน้า  |  ปิด",
-    UDim2.fromOffset(157, 128),
-    UDim2.fromOffset(136, 34),
+    "ทะลุ  •  ปิด",
+    UDim2.fromOffset(174, 314),
+    UDim2.fromOffset(142, 34),
     COLORS.button
 )
-noclipButton.TextSize = 9
 
 local onWaterButton = makeButton(
     "OnWaterToggle",
-    "ล็อกระดับรถ  |  ใช้บนรถ",
-    UDim2.fromOffset(13, 168),
-    UDim2.fromOffset(136, 34),
+    "ล็อกระดับ  •  ขึ้นรถ",
+    UDim2.fromOffset(24, 354),
+    UDim2.fromOffset(142, 34),
     COLORS.button
 )
 onWaterButton.TextSize = 9
 
 local friendButton = makeButton(
     "FindFriend",
-    "ค้นหาผู้เล่น",
-    UDim2.fromOffset(157, 168),
-    UDim2.fromOffset(136, 34),
+    "ผู้เล่น",
+    UDim2.fromOffset(174, 354),
+    UDim2.fromOffset(142, 34),
     COLORS.button
 )
-friendButton.TextSize = 10
 
 local voiceMonitorButton = makeButton(
     "VoiceMonitor",
-    "ตรวจสอบไมค์",
-    UDim2.fromOffset(13, 326),
-    UDim2.fromOffset(280, 29),
+    "ไมค์  /  ผู้พูด",
+    UDim2.fromOffset(24, 434),
+    UDim2.fromOffset(292, 32),
     COLORS.button
 )
-voiceMonitorButton.TextSize = 9
+voiceMonitorButton.TextSize = 10
 
 local voicePanel
 local voiceStatusLabel
@@ -512,105 +688,121 @@ local hint = Instance.new("TextLabel")
 hint.Name = "Hint"
 hint.BackgroundColor3 = COLORS.panelInner
 hint.BorderSizePixel = 0
-hint.Position = UDim2.fromOffset(13, 340)
-hint.Size = UDim2.fromOffset(280, 14)
+hint.Position = UDim2.fromOffset(24, 410)
+hint.Size = UDim2.fromOffset(292, 14)
 hint.Font = Enum.Font.GothamMedium
-hint.Text = "ปุ่มขึ้น/ลง: บิน หรือปรับระดับรถ"
+hint.Text = "W A S D  •  Space / Ctrl"
 hint.TextColor3 = COLORS.muted
 hint.TextSize = 8
+hint.ZIndex = 3
 hint.Parent = body
 hint.Visible = false
 addCorner(hint, 8)
 
--- Player Finder popup. It is a child of the main frame so it follows dragging.
+-- Player finder popup.
 local friendPanel = Instance.new("Frame")
 friendPanel.Name = "FriendFinderPanel"
-friendPanel.Position = UDim2.fromOffset(13, 50)
-friendPanel.Size = UDim2.fromOffset(280, 315)
+friendPanel.Position = UDim2.fromOffset(14, 62)
+friendPanel.Size = UDim2.fromOffset(312, 440)
 friendPanel.BackgroundColor3 = COLORS.panelTop
 friendPanel.BorderSizePixel = 0
 friendPanel.Visible = false
 friendPanel.ZIndex = 20
+friendPanel.ClipsDescendants = true
 friendPanel.Parent = frame
-addCorner(friendPanel, 11)
-addStroke(friendPanel, COLORS.purple, 0.2)
+addCorner(friendPanel, 13)
+addStroke(friendPanel, COLORS.purple, 0.18)
+do
+    local gradient = Instance.new("UIGradient")
+    gradient.Color = ColorSequence.new(COLORS.panelTop, COLORS.panelInner)
+    gradient.Rotation = 35
+    gradient.Parent = friendPanel
+end
 
 local friendHeader = Instance.new("TextLabel")
 friendHeader.Name = "Header"
 friendHeader.BackgroundTransparency = 1
-friendHeader.Position = UDim2.fromOffset(10, 8)
-friendHeader.Size = UDim2.fromOffset(205, 25)
+friendHeader.Position = UDim2.fromOffset(12, 10)
+friendHeader.Size = UDim2.fromOffset(240, 25)
 friendHeader.Font = Enum.Font.GothamBold
-friendHeader.Text = "ค้นหาผู้เล่น"
+friendHeader.Text = "ผู้เล่น"
 friendHeader.TextColor3 = COLORS.text
-friendHeader.TextSize = 12
+friendHeader.TextSize = 14
 friendHeader.TextXAlignment = Enum.TextXAlignment.Left
 friendHeader.ZIndex = 21
 friendHeader.Parent = friendPanel
 
 local friendCloseButton = Instance.new("TextButton")
 friendCloseButton.Name = "Close"
-friendCloseButton.Position = UDim2.fromOffset(244, 7)
+friendCloseButton.Position = UDim2.fromOffset(276, 9)
 friendCloseButton.Size = UDim2.fromOffset(27, 27)
 friendCloseButton.BackgroundColor3 = COLORS.button
 friendCloseButton.BorderSizePixel = 0
 friendCloseButton.Font = Enum.Font.GothamBold
-friendCloseButton.Text = "X"
+friendCloseButton.Text = "×"
 friendCloseButton.TextColor3 = COLORS.text
-friendCloseButton.TextSize = 17
-friendCloseButton.ZIndex = 21
+friendCloseButton.TextSize = 20
+friendCloseButton.ZIndex = 22
 friendCloseButton.Parent = friendPanel
 addCorner(friendCloseButton, 8)
+addStroke(friendCloseButton, COLORS.blue, 0.55)
 
 local friendSearchBox = Instance.new("TextBox")
 friendSearchBox.Name = "Search"
-friendSearchBox.Position = UDim2.fromOffset(8, 43)
-friendSearchBox.Size = UDim2.fromOffset(264, 31)
+friendSearchBox.Position = UDim2.fromOffset(10, 48)
+friendSearchBox.Size = UDim2.fromOffset(292, 34)
 friendSearchBox.BackgroundColor3 = COLORS.panelInner
 friendSearchBox.BorderSizePixel = 0
 friendSearchBox.ClearTextOnFocus = false
 friendSearchBox.Font = Enum.Font.Gotham
-friendSearchBox.PlaceholderText = "พิมพ์ชื่อผู้เล่นที่ต้องการค้นหา..."
+friendSearchBox.PlaceholderText = "ค้นหาชื่อ..."
 friendSearchBox.PlaceholderColor3 = COLORS.muted
 friendSearchBox.Text = ""
 friendSearchBox.TextColor3 = COLORS.text
-friendSearchBox.TextSize = 10
+friendSearchBox.TextSize = 11
 friendSearchBox.TextXAlignment = Enum.TextXAlignment.Left
 friendSearchBox.ZIndex = 21
 friendSearchBox.Parent = friendPanel
-addCorner(friendSearchBox, 8)
+addCorner(friendSearchBox, 9)
+do
+    local padding = Instance.new("UIPadding")
+    padding.PaddingLeft = UDim.new(0, 10)
+    padding.Parent = friendSearchBox
+end
+addStroke(friendSearchBox, COLORS.purpleDark, 0.68)
 
 local friendCountLabel = Instance.new("TextLabel")
 friendCountLabel.Name = "PlayerCount"
 friendCountLabel.BackgroundTransparency = 1
-friendCountLabel.Position = UDim2.fromOffset(10, 78)
-friendCountLabel.Size = UDim2.fromOffset(260, 17)
+friendCountLabel.Position = UDim2.fromOffset(12, 88)
+friendCountLabel.Size = UDim2.fromOffset(288, 16)
 friendCountLabel.Font = Enum.Font.GothamMedium
-friendCountLabel.Text = "ผู้เล่นในเซิร์ฟเวอร์"
+friendCountLabel.Text = "ผู้เล่น"
 friendCountLabel.TextColor3 = COLORS.muted
-friendCountLabel.TextSize = 8
+friendCountLabel.TextSize = 9
 friendCountLabel.TextXAlignment = Enum.TextXAlignment.Left
 friendCountLabel.ZIndex = 21
 friendCountLabel.Parent = friendPanel
 
 local clearMarkerButton = Instance.new("TextButton")
 clearMarkerButton.Name = "ClearMarker"
-clearMarkerButton.Position = UDim2.fromOffset(8, 100)
-clearMarkerButton.Size = UDim2.fromOffset(264, 30)
+clearMarkerButton.Position = UDim2.fromOffset(10, 110)
+clearMarkerButton.Size = UDim2.fromOffset(292, 32)
 clearMarkerButton.BackgroundColor3 = COLORS.activeBlue
 clearMarkerButton.BorderSizePixel = 0
 clearMarkerButton.Font = Enum.Font.GothamBold
-clearMarkerButton.Text = "ลบหมุดตำแหน่ง"
-clearMarkerButton.TextColor3 = COLORS.red
-clearMarkerButton.TextSize = 9
+clearMarkerButton.Text = "ล้างหมุด"
+clearMarkerButton.TextColor3 = COLORS.cyan
+clearMarkerButton.TextSize = 10
 clearMarkerButton.ZIndex = 21
 clearMarkerButton.Parent = friendPanel
 addCorner(clearMarkerButton, 8)
+addStroke(clearMarkerButton, COLORS.blue, 0.55)
 
 local friendList = Instance.new("ScrollingFrame")
 friendList.Name = "PlayerList"
-friendList.Position = UDim2.fromOffset(8, 139)
-friendList.Size = UDim2.fromOffset(264, 160)
+friendList.Position = UDim2.fromOffset(10, 150)
+friendList.Size = UDim2.fromOffset(292, 250)
 friendList.BackgroundColor3 = COLORS.panelInner
 friendList.BorderSizePixel = 0
 friendList.ScrollBarThickness = 4
@@ -619,81 +811,97 @@ friendList.CanvasSize = UDim2.new()
 friendList.AutomaticCanvasSize = Enum.AutomaticSize.Y
 friendList.ZIndex = 21
 friendList.Parent = friendPanel
-addCorner(friendList, 8)
+addCorner(friendList, 9)
 
 local friendListLayout = Instance.new("UIListLayout")
 friendListLayout.Padding = UDim.new(0, 5)
 friendListLayout.SortOrder = Enum.SortOrder.LayoutOrder
 friendListLayout.Parent = friendList
+do
+    local padding = Instance.new("UIPadding")
+    padding.PaddingTop = UDim.new(0, 5)
+    padding.PaddingBottom = UDim.new(0, 5)
+    padding.PaddingLeft = UDim.new(0, 5)
+    padding.PaddingRight = UDim.new(0, 5)
+    padding.Parent = friendList
+end
 
 local friendPanelHint = Instance.new("TextLabel")
 friendPanelHint.BackgroundTransparency = 1
-friendPanelHint.Position = UDim2.fromOffset(10, 302)
-friendPanelHint.Size = UDim2.fromOffset(260, 13)
+friendPanelHint.Position = UDim2.fromOffset(12, 408)
+friendPanelHint.Size = UDim2.fromOffset(288, 18)
 friendPanelHint.Font = Enum.Font.GothamMedium
-friendPanelHint.Text = "เลือกผู้เล่นเพื่อแสดงลูกศรบอกทิศทาง"
+friendPanelHint.Text = "แตะชื่อเพื่อปักหมุด"
 friendPanelHint.TextColor3 = COLORS.muted
-friendPanelHint.TextSize = 7
+friendPanelHint.TextSize = 8
 friendPanelHint.ZIndex = 21
 friendPanelHint.Parent = friendPanel
 
--- Voice Monitor popup. It shows mic-active players and highlights measured speech.
+-- Voice monitor popup.
 voicePanel = Instance.new("Frame")
 voicePanel.Name = "VoiceMonitorPanel"
-voicePanel.Position = UDim2.fromOffset(13, 50)
-voicePanel.Size = UDim2.fromOffset(280, 315)
+voicePanel.Position = UDim2.fromOffset(14, 62)
+voicePanel.Size = UDim2.fromOffset(312, 440)
 voicePanel.BackgroundColor3 = COLORS.panelTop
 voicePanel.BorderSizePixel = 0
 voicePanel.Visible = false
 voicePanel.ZIndex = 30
+voicePanel.ClipsDescendants = true
 voicePanel.Parent = frame
-addCorner(voicePanel, 11)
-addStroke(voicePanel, COLORS.purple, 0.2)
+addCorner(voicePanel, 13)
+addStroke(voicePanel, COLORS.purple, 0.18)
+do
+    local gradient = Instance.new("UIGradient")
+    gradient.Color = ColorSequence.new(COLORS.panelTop, COLORS.panelInner)
+    gradient.Rotation = 35
+    gradient.Parent = voicePanel
+end
 
 local voiceHeader = Instance.new("TextLabel")
 voiceHeader.Name = "Header"
 voiceHeader.BackgroundTransparency = 1
-voiceHeader.Position = UDim2.fromOffset(10, 8)
-voiceHeader.Size = UDim2.fromOffset(205, 25)
+voiceHeader.Position = UDim2.fromOffset(12, 10)
+voiceHeader.Size = UDim2.fromOffset(240, 25)
 voiceHeader.Font = Enum.Font.GothamBold
-voiceHeader.Text = "สถานะไมโครโฟน"
+voiceHeader.Text = "ไมค์"
 voiceHeader.TextColor3 = COLORS.text
-voiceHeader.TextSize = 12
+voiceHeader.TextSize = 14
 voiceHeader.TextXAlignment = Enum.TextXAlignment.Left
 voiceHeader.ZIndex = 31
 voiceHeader.Parent = voicePanel
 
 local voiceCloseButton = Instance.new("TextButton")
 voiceCloseButton.Name = "Close"
-voiceCloseButton.Position = UDim2.fromOffset(244, 7)
+voiceCloseButton.Position = UDim2.fromOffset(276, 9)
 voiceCloseButton.Size = UDim2.fromOffset(27, 27)
 voiceCloseButton.BackgroundColor3 = COLORS.button
 voiceCloseButton.BorderSizePixel = 0
 voiceCloseButton.Font = Enum.Font.GothamBold
-voiceCloseButton.Text = "X"
+voiceCloseButton.Text = "×"
 voiceCloseButton.TextColor3 = COLORS.text
-voiceCloseButton.TextSize = 17
-voiceCloseButton.ZIndex = 31
+voiceCloseButton.TextSize = 20
+voiceCloseButton.ZIndex = 32
 voiceCloseButton.Parent = voicePanel
 addCorner(voiceCloseButton, 8)
+addStroke(voiceCloseButton, COLORS.blue, 0.55)
 
 voiceStatusLabel = Instance.new("TextLabel")
 voiceStatusLabel.Name = "VoiceStatus"
 voiceStatusLabel.BackgroundTransparency = 1
-voiceStatusLabel.Position = UDim2.fromOffset(10, 37)
-voiceStatusLabel.Size = UDim2.fromOffset(260, 16)
+voiceStatusLabel.Position = UDim2.fromOffset(12, 43)
+voiceStatusLabel.Size = UDim2.fromOffset(288, 17)
 voiceStatusLabel.Font = Enum.Font.GothamMedium
-voiceStatusLabel.Text = "กำลังตรวจสอบไมโครโฟน..."
-voiceStatusLabel.TextColor3 = COLORS.muted
-voiceStatusLabel.TextSize = 8
+voiceStatusLabel.Text = "กำลังตรวจสอบ..."
+voiceStatusLabel.TextColor3 = COLORS.cyan
+voiceStatusLabel.TextSize = 9
 voiceStatusLabel.TextXAlignment = Enum.TextXAlignment.Left
 voiceStatusLabel.ZIndex = 31
 voiceStatusLabel.Parent = voicePanel
 
 voiceList = Instance.new("ScrollingFrame")
 voiceList.Name = "VoicePlayerList"
-voiceList.Position = UDim2.fromOffset(8, 59)
-voiceList.Size = UDim2.fromOffset(264, 218)
+voiceList.Position = UDim2.fromOffset(10, 68)
+voiceList.Size = UDim2.fromOffset(292, 326)
 voiceList.BackgroundColor3 = COLORS.panelInner
 voiceList.BorderSizePixel = 0
 voiceList.ScrollBarThickness = 4
@@ -702,21 +910,29 @@ voiceList.CanvasSize = UDim2.new()
 voiceList.AutomaticCanvasSize = Enum.AutomaticSize.Y
 voiceList.ZIndex = 31
 voiceList.Parent = voicePanel
-addCorner(voiceList, 8)
+addCorner(voiceList, 9)
 
 local voiceListLayout = Instance.new("UIListLayout")
 voiceListLayout.Padding = UDim.new(0, 5)
 voiceListLayout.SortOrder = Enum.SortOrder.LayoutOrder
 voiceListLayout.Parent = voiceList
+do
+    local padding = Instance.new("UIPadding")
+    padding.PaddingTop = UDim.new(0, 5)
+    padding.PaddingBottom = UDim.new(0, 5)
+    padding.PaddingLeft = UDim.new(0, 5)
+    padding.PaddingRight = UDim.new(0, 5)
+    padding.Parent = voiceList
+end
 
 voicePanelHint = Instance.new("TextLabel")
 voicePanelHint.BackgroundTransparency = 1
-voicePanelHint.Position = UDim2.fromOffset(10, 283)
-voicePanelHint.Size = UDim2.fromOffset(260, 22)
+voicePanelHint.Position = UDim2.fromOffset(12, 402)
+voicePanelHint.Size = UDim2.fromOffset(288, 22)
 voicePanelHint.Font = Enum.Font.GothamMedium
-voicePanelHint.Text = "กำลังพูด = พบเสียง  |  เปิดไมค์ = ยังเงียบ"
+voicePanelHint.Text = "พูด = พบเสียง  •  ไมค์ = เปิดอยู่"
 voicePanelHint.TextColor3 = COLORS.muted
-voicePanelHint.TextSize = 7
+voicePanelHint.TextSize = 8
 voicePanelHint.TextWrapped = true
 voicePanelHint.ZIndex = 31
 voicePanelHint.Parent = voicePanel
@@ -725,37 +941,44 @@ voicePanelHint.Parent = voicePanel
 local markerFrame = Instance.new("Frame")
 markerFrame.Name = "PlayerDirectionMarker"
 markerFrame.AnchorPoint = Vector2.new(0.5, 0.5)
-markerFrame.Size = UDim2.fromOffset(158, 42)
+markerFrame.Size = UDim2.fromOffset(180, 46)
 markerFrame.BackgroundColor3 = COLORS.panel
-markerFrame.BackgroundTransparency = 0.08
+markerFrame.BackgroundTransparency = 0.06
 markerFrame.BorderSizePixel = 0
 markerFrame.Visible = false
 markerFrame.ZIndex = 1000
 markerFrame.Parent = gui
-addCorner(markerFrame, 10)
-addStroke(markerFrame, COLORS.purple, 0.12)
+addCorner(markerFrame, 11)
+addStroke(markerFrame, COLORS.purple, 0.10)
+
+do
+    local gradient = Instance.new("UIGradient")
+    gradient.Color = ColorSequence.new(COLORS.panelTop, COLORS.panelInner)
+    gradient.Rotation = 0
+    gradient.Parent = markerFrame
+end
 
 local markerArrow = Instance.new("TextLabel")
 markerArrow.Name = "Arrow"
 markerArrow.BackgroundTransparency = 1
-markerArrow.Position = UDim2.fromOffset(3, 3)
-markerArrow.Size = UDim2.fromOffset(36, 36)
+markerArrow.Position = UDim2.fromOffset(4, 4)
+markerArrow.Size = UDim2.fromOffset(38, 38)
 markerArrow.Font = Enum.Font.GothamBold
-markerArrow.Text = ">"
-markerArrow.TextColor3 = COLORS.purple
-markerArrow.TextSize = 24
+markerArrow.Text = "›"
+markerArrow.TextColor3 = COLORS.cyan
+markerArrow.TextSize = 30
 markerArrow.ZIndex = 1001
 markerArrow.Parent = markerFrame
 
 local markerInfo = Instance.new("TextLabel")
 markerInfo.Name = "TargetInfo"
 markerInfo.BackgroundTransparency = 1
-markerInfo.Position = UDim2.fromOffset(40, 3)
-markerInfo.Size = UDim2.fromOffset(113, 36)
+markerInfo.Position = UDim2.fromOffset(46, 4)
+markerInfo.Size = UDim2.fromOffset(128, 38)
 markerInfo.Font = Enum.Font.GothamBold
 markerInfo.Text = "ผู้เล่น\n-- สตัด"
 markerInfo.TextColor3 = COLORS.text
-markerInfo.TextSize = 8
+markerInfo.TextSize = 9
 markerInfo.TextXAlignment = Enum.TextXAlignment.Left
 markerInfo.TextYAlignment = Enum.TextYAlignment.Center
 markerInfo.TextWrapped = true
@@ -764,8 +987,8 @@ markerInfo.Parent = markerFrame
 
 --// COLLAPSE / EXPAND --------------------------------------------------------
 local expanded = true
-local expandedSize = UDim2.fromOffset(306, 398)
-local collapsedSize = UDim2.fromOffset(306, 43)
+local expandedSize = UDim2.fromOffset(340, 526)
+local collapsedSize = UDim2.fromOffset(340, 54)
 local collapseTween
 
 collapseButton.Activated:Connect(function()
@@ -780,10 +1003,10 @@ collapseButton.Activated:Connect(function()
         friendPanel.Visible = false
         voicePanel.Visible = false
         if stopVoiceMonitor then stopVoiceMonitor() end
-        collapseButton.Text = "-"
+        collapseButton.Text = "−"
         collapseTween = TweenService:Create(
             frame,
-            TweenInfo.new(0.2, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+            TweenInfo.new(0.22, Enum.EasingStyle.Quart, Enum.EasingDirection.Out),
             {Size = expandedSize}
         )
         collapseTween:Play()
@@ -795,7 +1018,7 @@ collapseButton.Activated:Connect(function()
         collapseButton.Text = "+"
         collapseTween = TweenService:Create(
             frame,
-            TweenInfo.new(0.2, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+            TweenInfo.new(0.22, Enum.EasingStyle.Quart, Enum.EasingDirection.Out),
             {Size = collapsedSize}
         )
         collapseTween:Play()
@@ -923,11 +1146,11 @@ end
 
 local function updateFlyButton()
     if flight.active then
-        flyButton.Text = flight.vehicleMode and "บินรถ  |  เปิด" or "บิน  |  เปิด"
+        flyButton.Text = flight.vehicleMode and "บินรถ  •  เปิด" or "บิน  •  เปิด"
         flyButton.BackgroundColor3 = COLORS.activeGreen
         flyButton.TextColor3 = COLORS.green
     else
-        flyButton.Text = "บิน  |  ปิด"
+        flyButton.Text = "บิน  •  ปิด"
         flyButton.BackgroundColor3 = COLORS.button
         flyButton.TextColor3 = COLORS.text
     end
@@ -1586,7 +1809,7 @@ local function refreshVoiceList()
 
     local micCount = #micUsers
     voiceStatusLabel.Text = string.format(
-        "เปิดไมค์: %d     กำลังพูด: %d",
+        "ไมค์: %d  |  พูด: %d",
         micCount,
         speakingCount
     )
@@ -1614,26 +1837,26 @@ local function refreshVoiceList()
         empty.Parent = voiceList
 
         if not useAudioApiEnabled then
-            empty.Text = "ต้องเปิด VoiceChatService.UseAudioApi = Enabled ในการตั้งค่าเกม"
-            voicePanelHint.Text = "กรุณาเปิด Audio API ในการตั้งค่าเกม"
+            empty.Text = "เปิด Audio API ในการตั้งค่าเกม"
+            voicePanelHint.Text = "เปิด Audio API ในการตั้งค่าเกม"
         elseif not hasAnyVoiceDevice then
-            empty.Text = "ไม่พบข้อมูลไมโครโฟนจากผู้เล่นที่ใช้เสียงได้"
-            voicePanelHint.Text = "แสดงเฉพาะผู้เล่นที่เกมอนุญาตให้ใช้เสียง"
+            empty.Text = "ยังไม่พบข้อมูลไมค์"
+            voicePanelHint.Text = "ขึ้นอยู่กับการตั้งค่าเสียงของเกม"
         else
-            empty.Text = "ขณะนี้ไม่พบผู้เล่นที่เปิดไมโครโฟน"
-            voicePanelHint.Text = "กำลังพูด = พบเสียง  |  เปิดไมค์ = ยังเงียบ"
+            empty.Text = "ไม่มีคนเปิดไมค์"
+            voicePanelHint.Text = "พูด = พบเสียง  •  ไมค์ = เปิดอยู่"
         end
         return
     end
 
-    voicePanelHint.Text = "กำลังพูด = พบเสียง  |  เปิดไมค์ = ยังเงียบ"
+    voicePanelHint.Text = "พูด = พบเสียง  •  ไมค์ = เปิดอยู่"
 
     for index, item in ipairs(micUsers) do
         local targetPlayer = item.player
 
         local row = Instance.new("Frame")
         row.Name = "VoicePlayer_" .. tostring(targetPlayer.UserId)
-        row.Size = UDim2.new(1, -8, 0, 43)
+        row.Size = UDim2.new(1, -8, 0, 46)
         row.BackgroundColor3 = COLORS.button
         row.BorderSizePixel = 0
         row.LayoutOrder = index
@@ -1643,13 +1866,13 @@ local function refreshVoiceList()
 
         local nameLabel = Instance.new("TextLabel")
         nameLabel.BackgroundTransparency = 1
-        nameLabel.Position = UDim2.fromOffset(8, 4)
-        nameLabel.Size = UDim2.fromOffset(145, 17)
+        nameLabel.Position = UDim2.fromOffset(10, 4)
+        nameLabel.Size = UDim2.fromOffset(150, 17)
         nameLabel.Font = Enum.Font.GothamBold
         nameLabel.Text = targetPlayer.DisplayName
             .. (targetPlayer == player and " (คุณ)" or "")
         nameLabel.TextColor3 = COLORS.text
-        nameLabel.TextSize = 9
+        nameLabel.TextSize = 10
         nameLabel.TextXAlignment = Enum.TextXAlignment.Left
         nameLabel.TextTruncate = Enum.TextTruncate.AtEnd
         nameLabel.ZIndex = 33
@@ -1657,11 +1880,11 @@ local function refreshVoiceList()
 
         local detailLabel = Instance.new("TextLabel")
         detailLabel.BackgroundTransparency = 1
-        detailLabel.Position = UDim2.fromOffset(8, 22)
-        detailLabel.Size = UDim2.fromOffset(145, 13)
+        detailLabel.Position = UDim2.fromOffset(10, 23)
+        detailLabel.Size = UDim2.fromOffset(150, 13)
         detailLabel.Font = Enum.Font.GothamMedium
-        detailLabel.Text = item.speaking and "กำลังพูดอยู่"
-            or (item.tracker.meterReady and "เปิดไมค์ / ยังเงียบ" or "เปิดไมค์ / ตรวจเสียงไม่ได้")
+        detailLabel.Text = item.speaking and "กำลังพูด"
+            or (item.tracker.meterReady and "ไมค์เปิด • เงียบ" or "อ่านเสียงไม่ได้")
         detailLabel.TextColor3 = item.speaking and COLORS.green or COLORS.muted
         detailLabel.TextSize = 7
         detailLabel.TextXAlignment = Enum.TextXAlignment.Left
@@ -1671,8 +1894,8 @@ local function refreshVoiceList()
 
         local distanceLabel = Instance.new("TextLabel")
         distanceLabel.BackgroundTransparency = 1
-        distanceLabel.Position = UDim2.fromOffset(155, 3)
-        distanceLabel.Size = UDim2.fromOffset(42, 16)
+        distanceLabel.Position = UDim2.fromOffset(164, 4)
+        distanceLabel.Size = UDim2.fromOffset(52, 16)
         distanceLabel.Font = Enum.Font.GothamMedium
         distanceLabel.Text = item.distance < math.huge
             and string.format("%.0f สตัด", item.distance) or "--"
@@ -1683,15 +1906,15 @@ local function refreshVoiceList()
 
         local locateButton = Instance.new("TextButton")
         locateButton.Name = "Locate"
-        locateButton.Position = UDim2.fromOffset(200, 7)
-        locateButton.Size = UDim2.fromOffset(55, 29)
+        locateButton.Position = UDim2.fromOffset(220, 8)
+        locateButton.Size = UDim2.fromOffset(46, 29)
         locateButton.BackgroundColor3 = COLORS.activeBlue
         locateButton.BorderSizePixel = 0
         locateButton.AutoButtonColor = false
         locateButton.Font = Enum.Font.GothamBold
-        locateButton.Text = "ชี้ตำแหน่ง"
+        locateButton.Text = "ชี้"
         locateButton.TextColor3 = COLORS.cyan
-        locateButton.TextSize = 7
+        locateButton.TextSize = 9
         locateButton.ZIndex = 33
         locateButton.Parent = row
         addCorner(locateButton, 7)
@@ -1834,7 +2057,7 @@ local function refreshFriendList()
     end)
 
     friendCountLabel.Text = string.format(
-        "ผู้เล่นในเซิร์ฟเวอร์  |  พบ %d คน",
+        "ผู้เล่น  •  พบ %d คน",
         #candidates
     )
 
@@ -1844,7 +2067,7 @@ local function refreshFriendList()
         empty.Size = UDim2.new(1, -12, 0, 46)
         empty.BackgroundTransparency = 1
         empty.Font = Enum.Font.GothamMedium
-        empty.Text = "ไม่พบผู้เล่นที่ตรงกับคำค้น"
+        empty.Text = "ไม่พบผู้เล่น"
         empty.TextColor3 = COLORS.muted
         empty.TextSize = 9
         empty.ZIndex = 22
@@ -1857,7 +2080,7 @@ local function refreshFriendList()
         local row = Instance.new("TextButton")
         row.Name = "Player_" .. tostring(otherPlayer.UserId)
         row.LayoutOrder = index
-        row.Size = UDim2.new(1, -10, 0, 38)
+        row.Size = UDim2.new(1, -10, 0, 40)
         row.BackgroundColor3 = COLORS.button
         row.BorderSizePixel = 0
         row.AutoButtonColor = true
@@ -2445,11 +2668,11 @@ end
 
 local function updateNoclipButton()
     if noclipEnabled then
-        noclipButton.Text = "ทะลุด้านหน้า  |  เปิด"
+        noclipButton.Text = "ทะลุ  •  เปิด"
         noclipButton.TextColor3 = COLORS.green
         noclipButton.BackgroundColor3 = COLORS.activeBlue
     else
-        noclipButton.Text = "ทะลุด้านหน้า  |  ปิด"
+        noclipButton.Text = "ทะลุ  •  ปิด"
         noclipButton.TextColor3 = COLORS.text
         noclipButton.BackgroundColor3 = COLORS.button
     end
@@ -2728,15 +2951,15 @@ end
 
 local function updateOnWaterButton()
     if onWaterEnabled then
-        onWaterButton.Text = "ล็อกระดับรถ  |  เปิด"
+        onWaterButton.Text = "ล็อกระดับ  •  เปิด"
         onWaterButton.TextColor3 = COLORS.cyan
         onWaterButton.BackgroundColor3 = COLORS.activeBlue
     elseif isOnWaterVehicleReady() then
-        onWaterButton.Text = "ล็อกระดับรถ  |  ปิด"
+        onWaterButton.Text = "ล็อกระดับ  •  ปิด"
         onWaterButton.TextColor3 = COLORS.text
         onWaterButton.BackgroundColor3 = COLORS.button
     else
-        onWaterButton.Text = "ล็อกระดับรถ  |  ใช้บนรถ"
+        onWaterButton.Text = "ล็อกระดับ  •  ขึ้นรถ"
         onWaterButton.TextColor3 = COLORS.muted
         onWaterButton.BackgroundColor3 = COLORS.disabled
     end
@@ -2795,7 +3018,7 @@ local function updateBoostSliderUI()
     local ratio = boostPercent / MAX_BOOST_PERCENT
     boostFill.Size = UDim2.new(ratio, 0, 1, 0)
     boostKnob.Position = UDim2.new(ratio, 0, 0.5, 0)
-    boostValueLabel.Text = string.format("เพิ่มความเร็ว  +%d%%", boostPercent)
+    boostValueLabel.Text = string.format("บูสต์ +%d%%", boostPercent)
 end
 
 local function restoreVehicleProperties()
@@ -3186,7 +3409,7 @@ local function updateVehicleSpeedReadout()
 
     if not seatPart or not seatPart.Parent or not vehicleState.isVehicle
         or not root or not root.Parent then
-        vehicleSpeedStatus.Text = "ปัจจุบัน: -- สตัด/วิ | -- กม./ชม.\nสูงสุด: -- สตัด/วิ | -- กม./ชม."
+        vehicleSpeedStatus.Text = "ปัจจุบัน: -- สตัด/วิ  |  -- กม./ชม.\nสูงสุด: -- สตัด/วิ  |  -- กม./ชม."
         vehicleSpeedStatus.TextColor3 = COLORS.muted
         return
     end
@@ -3217,7 +3440,7 @@ local function updateVehicleStatus()
 
     if not seatPart or not seatPart.Parent then
         if vehicleBoostEnabled then
-            vehicleStatus.Text = "บูสต์  |  กำลังรอรถ"
+            vehicleStatus.Text = "บูสต์ • รอรถ"
             vehicleStatus.TextColor3 = COLORS.purple
         else
             vehicleStatus.Text = "ไม่ได้อยู่บนรถ"
@@ -3229,7 +3452,7 @@ local function updateVehicleStatus()
     local vehicleName = getModelName(seatPart, vehicleState.model)
 
     if not vehicleState.isVehicle then
-        vehicleStatus.Text = "ที่นั่ง  |  " .. vehicleName
+        vehicleStatus.Text = "ที่นั่ง • " .. vehicleName
         vehicleStatus.TextColor3 = COLORS.red
         return
     end
@@ -3237,32 +3460,32 @@ local function updateVehicleStatus()
     if vehicleBoostEnabled then
         if vehicleState.isDriver then
             vehicleStatus.Text = string.format(
-                "%s  |  คนขับ  |  +%d%%",
+                "%s • คนขับ • +%d%%",
                 vehicleName,
                 boostPercent
             )
             vehicleStatus.TextColor3 = COLORS.green
         else
             vehicleStatus.Text = string.format(
-                "%s  |  ผู้โดยสาร (ทดลอง)  |  +%d%%",
+                "%s • ผู้โดยสาร • +%d%%",
                 vehicleName,
                 boostPercent
             )
             vehicleStatus.TextColor3 = COLORS.cyan
         end
     else
-        vehicleStatus.Text = vehicleName .. "  |  บูสต์ปิด"
+        vehicleStatus.Text = vehicleName .. " • บูสต์ปิด"
         vehicleStatus.TextColor3 = COLORS.muted
     end
 end
 
 local function updateVehicleButton()
     if vehicleBoostEnabled then
-        vehicleButton.Text = "บูสต์  |  เปิด"
+        vehicleButton.Text = "บูสต์  •  เปิด"
         vehicleButton.TextColor3 = COLORS.green
         vehicleButton.BackgroundColor3 = COLORS.activeGreen
     else
-        vehicleButton.Text = "บูสต์  |  ปิด"
+        vehicleButton.Text = "บูสต์  •  ปิด"
         vehicleButton.TextColor3 = COLORS.text
         vehicleButton.BackgroundColor3 = COLORS.button
     end
