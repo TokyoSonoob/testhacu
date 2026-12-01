@@ -12,7 +12,7 @@
       +/- buttons = flight speed level
 
     Vehicle Boost:
-      - Driver: uses local throttle input and adjusts local VehicleSeat tuning.
+      - Driver: uses local throttle input and adjusts local VehicleSeat tuning.ฟ
       - Passenger: attempts bounded assist pulses only when measured forward
         acceleration suggests the driver is actively accelerating.
       - Passenger boost remains subject to Roblox network ownership/server
