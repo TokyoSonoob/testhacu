@@ -1,6 +1,6 @@
 --[[
-    SEAMUWW V23 - GLASS UI + UNDERGROUND FRIEND TRAVEL / ระบบบิน / ยานพาหนะ / เครื่องมือ
-    LocalScript ไฟล์เดียว: GUI SeaMuww พร้อมระบบบิน บูสต์รถ ทะลุด้านหน้า OnWater ค้นหาผู้เล่น เดินทางใต้ดินไปหาเพื่อน และตรวจสอบไมโครโฟน
+    SEAMUWW V24 - GLASS UI + DEEP UNDERGROUND STEALTH TRAVEL / ระบบบิน / ยานพาหนะ / เครื่องมือ
+    LocalScript ไฟล์เดียว: GUI SeaMuww พร้อมระบบบิน บูสต์รถ ทะลุด้านหน้า OnWater ค้นหาผู้เล่น และเดินทางใต้ดินลึกแบบต่อเนื่องไปหาเพื่อน พร้อมตรวจสอบไมโครโฟน
 
     Install in StarterPlayer > StarterPlayerScripts.
 
@@ -1805,8 +1805,22 @@ local function teleportToPlayer(targetPlayer)
     local originalCollisions = {}
     local activeTween = nil
     local heightOffset = math.clamp(humanoid.HipHeight + (root.Size.Y * 0.5), 2.5, 5)
-    local undergroundDepth = 10
-    local originalRootCFrame = root.CFrame
+    -- Stay deep below the surface for the entire horizontal leg of the route.
+    -- The requested depth is 160 studs; respect Roblox's configured fall-destroy
+    -- height when it is closer, so the character is not deliberately sent into it.
+    local requestedUndergroundDepth = 160
+    local function getUndergroundDepth(surfaceY)
+        local depth = requestedUndergroundDepth
+        local ok, destroyHeight = pcall(function()
+            return workspace.FallenPartsDestroyHeight
+        end)
+        if ok and type(destroyHeight) == "number" and destroyHeight < surfaceY then
+            local safeDepth = surfaceY - destroyHeight - 24
+            depth = math.min(depth, math.max(12, safeDepth))
+        end
+        return depth
+    end
+    local lastKnownGroundY = root.Position.Y - heightOffset
 
     local function transitIsValid()
         return player.Parent == Players
@@ -1880,9 +1894,37 @@ local function teleportToPlayer(targetPlayer)
             activeTween = nil
         end
 
-        if not completedSuccessfully and root and root.Parent then
+        -- If the route is interrupted, rise smoothly at the current X/Z instead
+        -- of snapping back to the start with a direct CFrame assignment.
+        if not completedSuccessfully and root and root.Parent
+            and humanoid and humanoid.Parent and humanoid.Health > 0 then
             pcall(function()
-                root.CFrame = originalRootCFrame
+                local recoveryPosition = Vector3.new(
+                    root.Position.X,
+                    lastKnownGroundY + heightOffset,
+                    root.Position.Z
+                )
+                local recoveryDistance = (root.Position - recoveryPosition).Magnitude
+                if recoveryDistance > 0.75 then
+                    local recoveryTween = TweenService:Create(
+                        root,
+                        TweenInfo.new(
+                            math.clamp(recoveryDistance / 18, 2, 9),
+                            Enum.EasingStyle.Quad,
+                            Enum.EasingDirection.Out
+                        ),
+                        {
+                            CFrame = makeTeleportFacingCFrame(
+                                recoveryPosition,
+                                root.CFrame.LookVector
+                            ),
+                        }
+                    )
+                    activeTween = recoveryTween
+                    recoveryTween:Play()
+                    recoveryTween.Completed:Wait()
+                    activeTween = nil
+                end
             end)
         end
 
@@ -1946,9 +1988,11 @@ local function teleportToPlayer(targetPlayer)
             {character},
             root.Position.Y - heightOffset
         )
+        lastKnownGroundY = startGroundY
+        local startDepth = getUndergroundDepth(startGroundY)
         local startUnderPosition = Vector3.new(
             root.Position.X,
-            startGroundY - undergroundDepth,
+            startGroundY - startDepth,
             root.Position.Z
         )
         local startUnderCFrame = CFrame.new(startUnderPosition) * root.CFrame.Rotation
@@ -1967,7 +2011,8 @@ local function teleportToPlayer(targetPlayer)
         friendPanelHint.TextColor3 = COLORS.purple
 
         local descendDistance = (root.Position - startUnderPosition).Magnitude
-        local descendDuration = math.clamp(descendDistance / 28, 0.55, 2.4)
+        -- Slow, clearly visible-to-the-user descent; the character reaches deep cover first.
+        local descendDuration = math.clamp(descendDistance / 22, 2.5, 8)
         if not moveRootTo(
             startUnderCFrame,
             descendDuration,
@@ -1981,17 +2026,20 @@ local function teleportToPlayer(targetPlayer)
         friendPanelHint.TextColor3 = COLORS.cyan
 
         local startPosition = startUnderPosition
+        local landingDepth = getUndergroundDepth(landingGroundY)
         local endUnderPosition = Vector3.new(
             landingPosition.X,
-            landingGroundY - undergroundDepth,
+            landingGroundY - landingDepth,
             landingPosition.Z
         )
         local horizontalDistance = (
             Vector3.new(endUnderPosition.X, 0, endUnderPosition.Z)
             - Vector3.new(startPosition.X, 0, startPosition.Z)
         ).Magnitude
-        local segmentCount = math.clamp(math.ceil(horizontalDistance / 45), 1, 16)
-        local travelDuration = math.clamp(horizontalDistance / 48, 0.85, 12)
+        -- Use short, evenly timed ground-following segments so the route is
+        -- continuous and never jumps directly to the destination.
+        local segmentCount = math.clamp(math.ceil(horizontalDistance / 24), 1, 60)
+        local travelDuration = math.clamp(horizontalDistance / 26, 1.2, 60)
         local previousPosition = startPosition
 
         for index = 1, segmentCount do
@@ -2005,15 +2053,16 @@ local function teleportToPlayer(targetPlayer)
                 {character, targetCharacter},
                 expectedGroundY
             )
-            local wave = math.sin(alpha * math.pi) * 1.1
-            local waypoint = Vector3.new(x, sampleGroundY - undergroundDepth - wave, z)
+            lastKnownGroundY = sampleGroundY
+            local sampleDepth = getUndergroundDepth(sampleGroundY)
+            local waypoint = Vector3.new(x, sampleGroundY - sampleDepth, z)
             local travelDirection = waypoint - previousPosition
             local waypointCFrame = makeTeleportFacingCFrame(waypoint, travelDirection)
 
             if not moveRootTo(
                 waypointCFrame,
                 travelDuration / segmentCount,
-                Enum.EasingStyle.Sine,
+                Enum.EasingStyle.Linear,
                 Enum.EasingDirection.InOut
             ) then
                 error("การเดินทางถูกขัดจังหวะ")
@@ -2028,9 +2077,11 @@ local function teleportToPlayer(targetPlayer)
             error("ไม่พบตำแหน่งผู้เล่นปลายทาง")
         end
 
+        lastKnownGroundY = latestGroundY
+        local latestDepth = getUndergroundDepth(latestGroundY)
         local latestUnderPosition = Vector3.new(
             latestLandingPosition.X,
-            latestGroundY - undergroundDepth,
+            latestGroundY - latestDepth,
             latestLandingPosition.Z
         )
         local adjustmentDistance = (root.Position - latestUnderPosition).Magnitude
@@ -2038,8 +2089,8 @@ local function teleportToPlayer(targetPlayer)
             local adjustmentDirection = latestUnderPosition - root.Position
             if not moveRootTo(
                 makeTeleportFacingCFrame(latestUnderPosition, adjustmentDirection),
-                math.clamp(adjustmentDistance / 42, 0.35, 1.5),
-                Enum.EasingStyle.Quad,
+                math.clamp(adjustmentDistance / 22, 0.6, 8),
+                Enum.EasingStyle.Linear,
                 Enum.EasingDirection.InOut
             ) then
                 error("ปรับตำแหน่งปลายทางไม่สำเร็จ")
@@ -2059,9 +2110,11 @@ local function teleportToPlayer(targetPlayer)
 
         local faceDirection = latestTargetRoot.Position - latestLandingPosition
         local emergeCFrame = makeTeleportFacingCFrame(latestLandingPosition, faceDirection)
+        local emergeDistance = (root.Position - emergeCFrame.Position).Magnitude
+        local emergeDuration = math.clamp(emergeDistance / 18, 2.5, 9)
         if not moveRootTo(
             emergeCFrame,
-            0.95,
+            emergeDuration,
             Enum.EasingStyle.Quart,
             Enum.EasingDirection.Out
         ) then
@@ -2080,7 +2133,7 @@ local function teleportToPlayer(targetPlayer)
         return showTeleportError("เดินทางไม่สำเร็จ เซิร์ฟเวอร์อาจดึงตำแหน่งกลับ")
     end
 
-    friendPanelHint.Text = "ขึ้นมาหา " .. targetPlayer.DisplayName .. " แล้ว"
+    friendPanelHint.Text = "เดินทางใต้ดินและขึ้นมาหา " .. targetPlayer.DisplayName .. " แล้ว"
     friendPanelHint.TextColor3 = COLORS.green
     return true
 end
@@ -2765,7 +2818,7 @@ local function openFriendPanel(mode)
     friendPanelMode = mode
     if mode == "teleport" then
         friendHeader.Text = "วาปไปหาเพื่อน"
-        friendPanelHint.Text = "แตะชื่อเพื่อวาปไปอยู่ใกล้ผู้เล่น"
+        friendPanelHint.Text = "แตะชื่อเพื่อจมลึกใต้ดินและเคลื่อนไปหา"
         clearMarkerButton.Visible = false
     else
         friendHeader.Text = "ค้นหาผู้เล่น"
