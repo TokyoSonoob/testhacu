@@ -1,7 +1,7 @@
 --[[
-    SEAMUWW V19 - ระบบบิน / ยานพาหนะ / เครื่องมือ 
-    LocalScript ไฟล์เดียว: GUI SeaMuww พร้อมระบบบิน บูสต์รถ ทะลุด้านหน้า OnWater ค้นหาผู้เล่น และตรวจสอบไมโครโฟน
- 
+    SEAMUWW V22 - ระบบบิน / ยานพาหนะ / เครื่องมือ
+    LocalScript ไฟล์เดียว: GUI SeaMuww เวอร์ชันแก้ข้อจำกัด Local พร้อมเงา แอนิเมชัน และโทนดำ-ม่วง-ฟ้า
+
     Install in StarterPlayer > StarterPlayerScripts.
 
     Fly:
@@ -47,6 +47,8 @@ local TweenService = game:GetService("TweenService")
 local SoundService = game:GetService("SoundService")
 local VoiceChatService = game:GetService("VoiceChatService")
 
+local SeaMuwwFns = {}
+
 local player = Players.LocalPlayer
 if not player then
     return
@@ -79,7 +81,151 @@ local COLORS = {
     activeGreen = Color3.fromRGB(25, 67, 58),
     activeBlue = Color3.fromRGB(27, 51, 88),
     track = Color3.fromRGB(55, 45, 82),
+    shadow = Color3.fromRGB(5, 5, 10),
+    glowPurple = Color3.fromRGB(142, 89, 255),
+    glowBlue = Color3.fromRGB(73, 175, 255),
 }
+
+SeaMuwwFns.addCorner = function(object, radius)
+    local corner = Instance.new("UICorner")
+    corner.CornerRadius = UDim.new(0, radius or 9)
+    corner.Parent = object
+    return corner
+end
+
+SeaMuwwFns.addStroke = function(object, color, transparency)
+    local stroke = Instance.new("UIStroke")
+    stroke.Color = color or COLORS.purple
+    stroke.Thickness = 1
+    stroke.Transparency = transparency or 0.45
+    stroke.Parent = object
+    return stroke
+end
+
+SeaMuwwFns.addGradient = function(object, colorA, colorB, rotation)
+    local gradient = Instance.new("UIGradient")
+    gradient.Color = ColorSequence.new(
+        colorA or COLORS.panelTop,
+        colorB or COLORS.panel
+    )
+    gradient.Rotation = rotation or 90
+    gradient.Parent = object
+    return gradient
+end
+
+SeaMuwwFns.addSoftGlow = function(object, color, transparency)
+    local stroke = Instance.new("UIStroke")
+    stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+    stroke.Thickness = 2
+    stroke.Color = color or COLORS.glowPurple
+    stroke.Transparency = transparency or 0.84
+    stroke.Parent = object
+    return stroke
+end
+
+SeaMuwwFns.addShadow = function(object, parent, config)
+    config = config or {}
+
+    local shadow = Instance.new("Frame")
+    shadow.Name = object.Name .. "_Shadow"
+    shadow.AnchorPoint = object.AnchorPoint
+    shadow.BackgroundColor3 = config.color or COLORS.shadow
+    shadow.BackgroundTransparency = config.transparency or 0.64
+    shadow.BorderSizePixel = 0
+    shadow.ZIndex = math.max((object.ZIndex or 1) - 1, 1)
+    shadow.Parent = parent or object.Parent
+    SeaMuwwFns.addCorner(shadow, config.radius or 12)
+
+    local shadowGradient = Instance.new("UIGradient")
+    shadowGradient.Color = ColorSequence.new(
+        config.color or COLORS.shadow,
+        config.color or COLORS.shadow
+    )
+    shadowGradient.Transparency = NumberSequence.new({
+        NumberSequenceKeypoint.new(0, 0.08),
+        NumberSequenceKeypoint.new(1, 0.34),
+    })
+    shadowGradient.Rotation = config.rotation or 90
+    shadowGradient.Parent = shadow
+
+    local offset = config.offset or Vector2.new(0, 8)
+    local expand = config.expand or Vector2.new(10, 10)
+
+    local function sync()
+        if not shadow.Parent then
+            return
+        end
+        shadow.AnchorPoint = object.AnchorPoint
+        shadow.Position = object.Position + UDim2.fromOffset(offset.X, offset.Y)
+        shadow.Size = object.Size + UDim2.fromOffset(expand.X, expand.Y)
+        shadow.Visible = object.Visible
+        shadow.ZIndex = math.max((object.ZIndex or 1) - 1, 1)
+    end
+
+    sync()
+
+    object:GetPropertyChangedSignal("Position"):Connect(sync)
+    object:GetPropertyChangedSignal("Size"):Connect(sync)
+    object:GetPropertyChangedSignal("Visible"):Connect(sync)
+    object:GetPropertyChangedSignal("ZIndex"):Connect(sync)
+    object:GetPropertyChangedSignal("AnchorPoint"):Connect(sync)
+    object.AncestryChanged:Connect(function(_, newParent)
+        if not newParent and shadow.Parent then
+            shadow:Destroy()
+        end
+    end)
+
+    return shadow, sync
+end
+
+local popupScales = setmetatable({}, {__mode = "k"})
+
+SeaMuwwFns.getPopupScale = function(panel)
+    local scale = popupScales[panel]
+    if scale and scale.Parent then
+        return scale
+    end
+
+    scale = Instance.new("UIScale")
+    scale.Scale = 1
+    scale.Parent = panel
+    popupScales[panel] = scale
+    return scale
+end
+
+SeaMuwwFns.animatePopup = function(panel, show, onComplete)
+    local scale = SeaMuwwFns.getPopupScale(panel)
+
+    if show then
+        panel.Visible = true
+        scale.Scale = 0.92
+        local tween = TweenService:Create(
+            scale,
+            TweenInfo.new(0.18, Enum.EasingStyle.Back, Enum.EasingDirection.Out),
+            {Scale = 1}
+        )
+        tween:Play()
+        if onComplete then
+            onComplete()
+        end
+    else
+        local tween = TweenService:Create(
+            scale,
+            TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.In),
+            {Scale = 0.95}
+        )
+        tween:Play()
+        tween.Completed:Once(function()
+            if panel.Parent then
+                panel.Visible = false
+                scale.Scale = 1
+            end
+            if onComplete then
+                onComplete()
+            end
+        end)
+    end
+end
 
 --// GUI ----------------------------------------------------------------------
 local gui = Instance.new("ScreenGui")
@@ -93,6 +239,7 @@ gui.Parent = playerGui
 local frame = Instance.new("Frame")
 frame.Name = "MainFrame"
 frame.Active = true
+frame.ZIndex = 2
 frame.BackgroundColor3 = COLORS.panel
 frame.BorderSizePixel = 0
 frame.Position = UDim2.new(0.08, 0, 0.30, 0)
@@ -100,14 +247,44 @@ frame.Size = UDim2.fromOffset(306, 398)
 frame.ClipsDescendants = true
 frame.Parent = gui
 
+local frameShadow = SeaMuwwFns.addShadow(frame, gui, {
+    color = COLORS.shadow,
+    transparency = 0.46,
+    offset = Vector2.new(0, 14),
+    expand = Vector2.new(18, 18),
+    radius = 16,
+})
+
+local frameGlow = SeaMuwwFns.addShadow(frame, gui, {
+    color = COLORS.glowPurple,
+    transparency = 0.84,
+    offset = Vector2.new(0, 0),
+    expand = Vector2.new(8, 8),
+    radius = 16,
+})
+
 local frameScale = Instance.new("UIScale")
-frameScale.Scale = 0.96
+frameScale.Scale = 0.92
 frameScale.Parent = frame
+
+SeaMuwwFns.addGradient(frame, COLORS.panelTop, COLORS.panel, 90)
 
 TweenService:Create(
     frameScale,
-    TweenInfo.new(0.20, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+    TweenInfo.new(0.28, Enum.EasingStyle.Back, Enum.EasingDirection.Out),
     {Scale = 1}
+):Play()
+
+TweenService:Create(
+    frameShadow,
+    TweenInfo.new(0.28, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+    {BackgroundTransparency = 0.56}
+):Play()
+
+TweenService:Create(
+    frameGlow,
+    TweenInfo.new(0.28, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+    {BackgroundTransparency = 0.88}
 ):Play()
 
 local frameCorner = Instance.new("UICorner")
@@ -117,8 +294,10 @@ frameCorner.Parent = frame
 local frameStroke = Instance.new("UIStroke")
 frameStroke.Color = COLORS.blue
 frameStroke.Thickness = 1.2
-frameStroke.Transparency = 0.24
+frameStroke.Transparency = 0.14
 frameStroke.Parent = frame
+
+local frameGlowStroke = SeaMuwwFns.addSoftGlow(frame, COLORS.glowBlue, 0.90)
 
 local topBar = Instance.new("Frame")
 topBar.Name = "TopBar"
@@ -127,10 +306,24 @@ topBar.BackgroundColor3 = COLORS.panelTop
 topBar.BorderSizePixel = 0
 topBar.Size = UDim2.new(1, 0, 0, 43)
 topBar.Parent = frame
+SeaMuwwFns.addGradient(topBar, COLORS.purpleDark, COLORS.blue, 0)
 
 local topCorner = Instance.new("UICorner")
 topCorner.CornerRadius = UDim.new(0, 13)
 topCorner.Parent = topBar
+
+local topBarGlow = SeaMuwwFns.addSoftGlow(topBar, COLORS.glowBlue, 0.92)
+
+local accentLine = Instance.new("Frame")
+accentLine.Name = "AccentLine"
+accentLine.AnchorPoint = Vector2.new(0.5, 1)
+accentLine.Position = UDim2.new(0.5, 0, 1, 0)
+accentLine.Size = UDim2.new(1, -18, 0, 2)
+accentLine.BackgroundColor3 = COLORS.glowBlue
+accentLine.BorderSizePixel = 0
+accentLine.Parent = topBar
+SeaMuwwFns.addCorner(accentLine, 2)
+SeaMuwwFns.addGradient(accentLine, COLORS.cyan, COLORS.purple, 0)
 
 local title = Instance.new("TextLabel")
 title.Name = "Title"
@@ -143,6 +336,7 @@ title.TextColor3 = COLORS.text
 title.TextSize = 15
 title.TextXAlignment = Enum.TextXAlignment.Left
 title.Parent = topBar
+SeaMuwwFns.addSoftGlow(title, COLORS.glowBlue, 0.86)
 
 local subtitle = Instance.new("TextLabel")
 subtitle.Name = "Subtitle"
@@ -166,12 +360,55 @@ collapseButton.Font = Enum.Font.GothamBold
 collapseButton.Text = "-"
 collapseButton.TextColor3 = COLORS.text
 collapseButton.TextSize = 18
-collapseButton.AutoButtonColor = true
+collapseButton.AutoButtonColor = false
+collapseButton.ZIndex = 5
 collapseButton.Parent = topBar
+SeaMuwwFns.addGradient(collapseButton, COLORS.button, COLORS.panelTop, 90)
+local collapseShadow = SeaMuwwFns.addShadow(collapseButton, topBar, {
+    color = COLORS.shadow,
+    transparency = 0.76,
+    offset = Vector2.new(0, 4),
+    expand = Vector2.new(2, 2),
+    radius = 9,
+})
+local collapseGlow = SeaMuwwFns.addSoftGlow(collapseButton, COLORS.glowPurple, 0.92)
 
 local collapseCorner = Instance.new("UICorner")
 collapseCorner.CornerRadius = UDim.new(0, 8)
 collapseCorner.Parent = collapseButton
+
+local collapseScale = Instance.new("UIScale")
+collapseScale.Scale = 1
+collapseScale.Parent = collapseButton
+
+collapseButton.MouseEnter:Connect(function()
+    TweenService:Create(collapseScale, TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {Scale = 1.06}):Play()
+    TweenService:Create(collapseGlow, TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {Transparency = 0.72}):Play()
+    TweenService:Create(collapseShadow, TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+        Position = collapseButton.Position + UDim2.fromOffset(0, 6),
+        Size = collapseButton.Size + UDim2.fromOffset(4, 4),
+        BackgroundTransparency = 0.62,
+    }):Play()
+end)
+
+collapseButton.MouseLeave:Connect(function()
+    TweenService:Create(collapseScale, TweenInfo.new(0.10, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {Scale = 1}):Play()
+    TweenService:Create(collapseGlow, TweenInfo.new(0.10, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {Transparency = 0.92}):Play()
+    TweenService:Create(collapseShadow, TweenInfo.new(0.10, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+        Position = collapseButton.Position + UDim2.fromOffset(0, 4),
+        Size = collapseButton.Size + UDim2.fromOffset(2, 2),
+        BackgroundTransparency = 0.76,
+    }):Play()
+end)
+
+collapseButton.Activated:Connect(function()
+    TweenService:Create(collapseScale, TweenInfo.new(0.08, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {Scale = 0.96}):Play()
+    task.delay(0.08, function()
+        if collapseScale.Parent then
+            TweenService:Create(collapseScale, TweenInfo.new(0.10, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {Scale = 1}):Play()
+        end
+    end)
+end)
 
 local body = Instance.new("Frame")
 body.Name = "Body"
@@ -180,23 +417,7 @@ body.Position = UDim2.fromOffset(0, 43)
 body.Size = UDim2.new(1, 0, 1, -43)
 body.Parent = frame
 
-local function addCorner(object, radius)
-    local corner = Instance.new("UICorner")
-    corner.CornerRadius = UDim.new(0, radius or 9)
-    corner.Parent = object
-    return corner
-end
-
-local function addStroke(object, color, transparency)
-    local stroke = Instance.new("UIStroke")
-    stroke.Color = color or COLORS.purple
-    stroke.Thickness = 1
-    stroke.Transparency = transparency or 0.45
-    stroke.Parent = object
-    return stroke
-end
-
-local function makeButton(name, text, position, size, background)
+SeaMuwwFns.makeButton = function(name, text, position, size, background)
     local button = Instance.new("TextButton")
     button.Name = name
     button.Position = position
@@ -209,10 +430,21 @@ local function makeButton(name, text, position, size, background)
     button.TextColor3 = COLORS.text
     button.TextSize = 10
     button.TextWrapped = true
+    button.ZIndex = 3
     button.Parent = body
-    addCorner(button, 8)
+    SeaMuwwFns.addCorner(button, 8)
+    SeaMuwwFns.addGradient(button, background or COLORS.button, COLORS.panelTop, 90)
 
-    local buttonStroke = addStroke(button, COLORS.purple, 0.68)
+    local buttonShadow = SeaMuwwFns.addShadow(button, body, {
+        color = COLORS.shadow,
+        transparency = 0.72,
+        offset = Vector2.new(0, 6),
+        expand = Vector2.new(4, 4),
+        radius = 9,
+    })
+
+    local buttonStroke = SeaMuwwFns.addStroke(button, COLORS.purple, 0.60)
+    local buttonGlow = SeaMuwwFns.addSoftGlow(button, COLORS.glowBlue, 0.92)
     local buttonScale = Instance.new("UIScale")
     buttonScale.Scale = 1
     buttonScale.Parent = button
@@ -225,13 +457,35 @@ local function makeButton(name, text, position, size, background)
         ):Play()
     end
 
+    local function tweenShadow(positionOffset, sizeOffset, transparency, duration)
+        if not buttonShadow or not buttonShadow.Parent then
+            return
+        end
+
+        TweenService:Create(
+            buttonShadow,
+            TweenInfo.new(duration, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+            {
+                Position = button.Position + UDim2.fromOffset(positionOffset.X, positionOffset.Y),
+                Size = button.Size + UDim2.fromOffset(sizeOffset.X, sizeOffset.Y),
+                BackgroundTransparency = transparency,
+            }
+        ):Play()
+    end
+
     button.MouseEnter:Connect(function()
-        animateScale(1.015, 0.10)
+        animateScale(1.018, 0.12)
         TweenService:Create(
             buttonStroke,
-            TweenInfo.new(0.10, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
-            {Transparency = 0.30}
+            TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+            {Transparency = 0.18}
         ):Play()
+        TweenService:Create(
+            buttonGlow,
+            TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+            {Transparency = 0.68}
+        ):Play()
+        tweenShadow(Vector2.new(0, 8), Vector2.new(8, 8), 0.58, 0.12)
     end)
 
     button.MouseLeave:Connect(function()
@@ -239,15 +493,23 @@ local function makeButton(name, text, position, size, background)
         TweenService:Create(
             buttonStroke,
             TweenInfo.new(0.10, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
-            {Transparency = 0.68}
+            {Transparency = 0.60}
         ):Play()
+        TweenService:Create(
+            buttonGlow,
+            TweenInfo.new(0.10, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+            {Transparency = 0.92}
+        ):Play()
+        tweenShadow(Vector2.new(0, 6), Vector2.new(4, 4), 0.72, 0.10)
     end)
 
     button.Activated:Connect(function()
-        animateScale(0.985, 0.06)
+        animateScale(0.982, 0.06)
+        tweenShadow(Vector2.new(0, 3), Vector2.new(2, 2), 0.78, 0.06)
         task.delay(0.06, function()
             if button.Parent then
-                animateScale(1, 0.10)
+                animateScale(1, 0.08)
+                tweenShadow(Vector2.new(0, 6), Vector2.new(4, 4), 0.72, 0.08)
             end
         end)
     end)
@@ -255,7 +517,7 @@ local function makeButton(name, text, position, size, background)
     return button
 end
 
-local flyButton = makeButton(
+local flyButton = SeaMuwwFns.makeButton(
     "FlyToggle",
     "FLY  |  OFF",
     UDim2.fromOffset(13, 10),
@@ -275,7 +537,7 @@ speedCaption.TextSize = 9
 speedCaption.TextXAlignment = Enum.TextXAlignment.Left
 speedCaption.Parent = body
 
-local minusButton = makeButton(
+local minusButton = SeaMuwwFns.makeButton(
     "Minus",
     "-",
     UDim2.fromOffset(54, 51),
@@ -295,10 +557,10 @@ speedLabel.TextColor3 = COLORS.text
 speedLabel.TextSize = 15
 speedLabel.Text = "1"
 speedLabel.Parent = body
-addCorner(speedLabel, 9)
-addStroke(speedLabel, COLORS.purple, 0.55)
+SeaMuwwFns.addCorner(speedLabel, 9)
+SeaMuwwFns.addStroke(speedLabel, COLORS.purple, 0.55)
 
-local plusButton = makeButton(
+local plusButton = SeaMuwwFns.makeButton(
     "Plus",
     "+",
     UDim2.fromOffset(155, 51),
@@ -317,7 +579,7 @@ speedUnit.TextColor3 = COLORS.muted
 speedUnit.TextSize = 9
 speedUnit.Parent = body
 
-local upButton = makeButton(
+local upButton = SeaMuwwFns.makeButton(
     "AscendButton",
     "ขึ้น",
     UDim2.fromOffset(13, 88),
@@ -326,7 +588,7 @@ local upButton = makeButton(
 )
 upButton.TextSize = 11
 
-local downButton = makeButton(
+local downButton = SeaMuwwFns.makeButton(
     "DescendButton",
     "ลง",
     UDim2.fromOffset(157, 88),
@@ -370,7 +632,7 @@ vehicleStatus.TextSize = 9
 vehicleStatus.TextWrapped = false
 vehicleStatus.TextTruncate = Enum.TextTruncate.AtEnd
 vehicleStatus.Parent = body
-addCorner(vehicleStatus, 8)
+SeaMuwwFns.addCorner(vehicleStatus, 8)
 
 local vehicleSpeedStatus = Instance.new("TextLabel")
 vehicleSpeedStatus.Name = "VehicleSpeedStatus"
@@ -386,7 +648,7 @@ vehicleSpeedStatus.TextXAlignment = Enum.TextXAlignment.Left
 vehicleSpeedStatus.TextYAlignment = Enum.TextYAlignment.Center
 vehicleSpeedStatus.TextWrapped = true
 vehicleSpeedStatus.Parent = body
-addCorner(vehicleSpeedStatus, 8)
+SeaMuwwFns.addCorner(vehicleSpeedStatus, 8)
 
 local boostValueLabel = Instance.new("TextLabel")
 boostValueLabel.Name = "BoostValue"
@@ -408,7 +670,7 @@ boostTrack.Size = UDim2.fromOffset(272, 9)
 boostTrack.BackgroundColor3 = COLORS.track
 boostTrack.BorderSizePixel = 0
 boostTrack.Parent = body
-addCorner(boostTrack, 6)
+SeaMuwwFns.addCorner(boostTrack, 6)
 
 local boostFill = Instance.new("Frame")
 boostFill.Name = "Fill"
@@ -416,7 +678,7 @@ boostFill.Size = UDim2.new(1 / 3, 0, 1, 0)
 boostFill.BackgroundColor3 = COLORS.purple
 boostFill.BorderSizePixel = 0
 boostFill.Parent = boostTrack
-addCorner(boostFill, 6)
+SeaMuwwFns.addCorner(boostFill, 6)
 
 local boostKnob = Instance.new("Frame")
 boostKnob.Name = "Knob"
@@ -426,8 +688,8 @@ boostKnob.Size = UDim2.fromOffset(17, 17)
 boostKnob.BackgroundColor3 = COLORS.text
 boostKnob.BorderSizePixel = 0
 boostKnob.Parent = boostTrack
-addCorner(boostKnob, 9)
-addStroke(boostKnob, COLORS.purple, 0.1)
+SeaMuwwFns.addCorner(boostKnob, 9)
+SeaMuwwFns.addStroke(boostKnob, COLORS.purple, 0.1)
 
 local boostMinLabel = Instance.new("TextLabel")
 boostMinLabel.BackgroundTransparency = 1
@@ -451,7 +713,7 @@ boostMaxLabel.TextSize = 8
 boostMaxLabel.TextXAlignment = Enum.TextXAlignment.Right
 boostMaxLabel.Parent = body
 
-local vehicleButton = makeButton(
+local vehicleButton = SeaMuwwFns.makeButton(
     "VehicleBoostToggle",
     "บูสต์  |  ปิด",
     UDim2.fromOffset(13, 128),
@@ -459,7 +721,7 @@ local vehicleButton = makeButton(
     COLORS.button
 )
 
-local noclipButton = makeButton(
+local noclipButton = SeaMuwwFns.makeButton(
     "NoclipToggle",
     "ทะลุด้านหน้า  |  ปิด",
     UDim2.fromOffset(157, 128),
@@ -468,7 +730,7 @@ local noclipButton = makeButton(
 )
 noclipButton.TextSize = 9
 
-local onWaterButton = makeButton(
+local onWaterButton = SeaMuwwFns.makeButton(
     "OnWaterToggle",
     "ล็อกระดับรถ  |  ใช้บนรถ",
     UDim2.fromOffset(13, 168),
@@ -477,7 +739,7 @@ local onWaterButton = makeButton(
 )
 onWaterButton.TextSize = 9
 
-local friendButton = makeButton(
+local friendButton = SeaMuwwFns.makeButton(
     "FindFriend",
     "ค้นหาผู้เล่น",
     UDim2.fromOffset(157, 168),
@@ -486,7 +748,7 @@ local friendButton = makeButton(
 )
 friendButton.TextSize = 10
 
-local voiceMonitorButton = makeButton(
+local voiceMonitorButton = SeaMuwwFns.makeButton(
     "VoiceMonitor",
     "ตรวจสอบไมค์",
     UDim2.fromOffset(13, 326),
@@ -520,7 +782,7 @@ hint.TextColor3 = COLORS.muted
 hint.TextSize = 8
 hint.Parent = body
 hint.Visible = false
-addCorner(hint, 8)
+SeaMuwwFns.addCorner(hint, 8)
 
 -- Player Finder popup. It is a child of the main frame so it follows dragging.
 local friendPanel = Instance.new("Frame")
@@ -532,8 +794,17 @@ friendPanel.BorderSizePixel = 0
 friendPanel.Visible = false
 friendPanel.ZIndex = 20
 friendPanel.Parent = frame
-addCorner(friendPanel, 11)
-addStroke(friendPanel, COLORS.purple, 0.2)
+SeaMuwwFns.addCorner(friendPanel, 11)
+SeaMuwwFns.addGradient(friendPanel, COLORS.panelTop, COLORS.panelInner, 90)
+SeaMuwwFns.addStroke(friendPanel, COLORS.purple, 0.18)
+SeaMuwwFns.addSoftGlow(friendPanel, COLORS.glowPurple, 0.88)
+local friendPanelShadow = SeaMuwwFns.addShadow(friendPanel, frame, {
+    color = COLORS.shadow,
+    transparency = 0.58,
+    offset = Vector2.new(0, 10),
+    expand = Vector2.new(10, 10),
+    radius = 13,
+})
 
 local friendHeader = Instance.new("TextLabel")
 friendHeader.Name = "Header"
@@ -560,7 +831,7 @@ friendCloseButton.TextColor3 = COLORS.text
 friendCloseButton.TextSize = 17
 friendCloseButton.ZIndex = 21
 friendCloseButton.Parent = friendPanel
-addCorner(friendCloseButton, 8)
+SeaMuwwFns.addCorner(friendCloseButton, 8)
 
 local friendSearchBox = Instance.new("TextBox")
 friendSearchBox.Name = "Search"
@@ -578,7 +849,7 @@ friendSearchBox.TextSize = 10
 friendSearchBox.TextXAlignment = Enum.TextXAlignment.Left
 friendSearchBox.ZIndex = 21
 friendSearchBox.Parent = friendPanel
-addCorner(friendSearchBox, 8)
+SeaMuwwFns.addCorner(friendSearchBox, 8)
 
 local friendCountLabel = Instance.new("TextLabel")
 friendCountLabel.Name = "PlayerCount"
@@ -605,7 +876,7 @@ clearMarkerButton.TextColor3 = COLORS.red
 clearMarkerButton.TextSize = 9
 clearMarkerButton.ZIndex = 21
 clearMarkerButton.Parent = friendPanel
-addCorner(clearMarkerButton, 8)
+SeaMuwwFns.addCorner(clearMarkerButton, 8)
 
 local friendList = Instance.new("ScrollingFrame")
 friendList.Name = "PlayerList"
@@ -619,7 +890,8 @@ friendList.CanvasSize = UDim2.new()
 friendList.AutomaticCanvasSize = Enum.AutomaticSize.Y
 friendList.ZIndex = 21
 friendList.Parent = friendPanel
-addCorner(friendList, 8)
+SeaMuwwFns.addCorner(friendList, 8)
+SeaMuwwFns.addGradient(friendList, COLORS.panelInner, COLORS.panel, 90)
 
 local friendListLayout = Instance.new("UIListLayout")
 friendListLayout.Padding = UDim.new(0, 5)
@@ -647,8 +919,17 @@ voicePanel.BorderSizePixel = 0
 voicePanel.Visible = false
 voicePanel.ZIndex = 30
 voicePanel.Parent = frame
-addCorner(voicePanel, 11)
-addStroke(voicePanel, COLORS.purple, 0.2)
+SeaMuwwFns.addCorner(voicePanel, 11)
+SeaMuwwFns.addGradient(voicePanel, COLORS.panelTop, COLORS.panelInner, 90)
+SeaMuwwFns.addStroke(voicePanel, COLORS.purple, 0.18)
+SeaMuwwFns.addSoftGlow(voicePanel, COLORS.glowBlue, 0.88)
+local voicePanelShadow = SeaMuwwFns.addShadow(voicePanel, frame, {
+    color = COLORS.shadow,
+    transparency = 0.58,
+    offset = Vector2.new(0, 10),
+    expand = Vector2.new(10, 10),
+    radius = 13,
+})
 
 local voiceHeader = Instance.new("TextLabel")
 voiceHeader.Name = "Header"
@@ -675,7 +956,7 @@ voiceCloseButton.TextColor3 = COLORS.text
 voiceCloseButton.TextSize = 17
 voiceCloseButton.ZIndex = 31
 voiceCloseButton.Parent = voicePanel
-addCorner(voiceCloseButton, 8)
+SeaMuwwFns.addCorner(voiceCloseButton, 8)
 
 voiceStatusLabel = Instance.new("TextLabel")
 voiceStatusLabel.Name = "VoiceStatus"
@@ -702,7 +983,8 @@ voiceList.CanvasSize = UDim2.new()
 voiceList.AutomaticCanvasSize = Enum.AutomaticSize.Y
 voiceList.ZIndex = 31
 voiceList.Parent = voicePanel
-addCorner(voiceList, 8)
+SeaMuwwFns.addCorner(voiceList, 8)
+SeaMuwwFns.addGradient(voiceList, COLORS.panelInner, COLORS.panel, 90)
 
 local voiceListLayout = Instance.new("UIListLayout")
 voiceListLayout.Padding = UDim.new(0, 5)
@@ -732,8 +1014,8 @@ markerFrame.BorderSizePixel = 0
 markerFrame.Visible = false
 markerFrame.ZIndex = 1000
 markerFrame.Parent = gui
-addCorner(markerFrame, 10)
-addStroke(markerFrame, COLORS.purple, 0.12)
+SeaMuwwFns.addCorner(markerFrame, 10)
+SeaMuwwFns.addStroke(markerFrame, COLORS.purple, 0.12)
 
 local markerArrow = Instance.new("TextLabel")
 markerArrow.Name = "Arrow"
@@ -880,48 +1162,48 @@ local flight = {
     vehicleSeatPart = nil,
 }
 
-local function isPressInput(input)
+SeaMuwwFns.isPressInput = function(input)
     return input.UserInputType == Enum.UserInputType.MouseButton1
         or input.UserInputType == Enum.UserInputType.Touch
 end
 
 upButton.InputBegan:Connect(function(input)
-    if isPressInput(input) then
+    if SeaMuwwFns.isPressInput(input) then
         guiAscendHeld = true
         upButton.BackgroundColor3 = COLORS.panelTop
     end
 end)
 
 upButton.InputEnded:Connect(function(input)
-    if isPressInput(input) then
+    if SeaMuwwFns.isPressInput(input) then
         guiAscendHeld = false
         upButton.BackgroundColor3 = COLORS.button
     end
 end)
 
 downButton.InputBegan:Connect(function(input)
-    if isPressInput(input) then
+    if SeaMuwwFns.isPressInput(input) then
         guiDescendHeld = true
         downButton.BackgroundColor3 = COLORS.panelTop
     end
 end)
 
 downButton.InputEnded:Connect(function(input)
-    if isPressInput(input) then
+    if SeaMuwwFns.isPressInput(input) then
         guiDescendHeld = false
         downButton.BackgroundColor3 = COLORS.button
     end
 end)
 
-local function getFlightSpeed()
+SeaMuwwFns.getFlightSpeed = function()
     return 16 + ((speedLevel - 1) * 8)
 end
 
-local function updateSpeedLabel()
+SeaMuwwFns.updateSpeedLabel = function()
     speedLabel.Text = tostring(speedLevel)
 end
 
-local function updateFlyButton()
+SeaMuwwFns.updateFlyButton = function()
     if flight.active then
         flyButton.Text = flight.vehicleMode and "บินรถ  |  เปิด" or "บิน  |  เปิด"
         flyButton.BackgroundColor3 = COLORS.activeGreen
@@ -933,13 +1215,13 @@ local function updateFlyButton()
     end
 end
 
-local function clearKeyState()
+SeaMuwwFns.clearKeyState = function()
     table.clear(keyState)
     guiAscendHeld = false
     guiDescendHeld = false
 end
 
-local function stopFlight()
+SeaMuwwFns.stopFlight = function()
     local oldHumanoid = flight.humanoid
     local oldPlatformStand = flight.originalPlatformStand
     local oldAutoRotate = flight.originalAutoRotate
@@ -978,7 +1260,7 @@ local function stopFlight()
     flight.originalWalkSpeed = nil
     flight.originalJumpPower = nil
     flight.originalJumpHeight = nil
-    clearKeyState()
+    SeaMuwwFns.clearKeyState()
 
     if oldHumanoid and oldHumanoid.Parent then
         if oldPlatformStand ~= nil then
@@ -1002,10 +1284,10 @@ local function stopFlight()
         end
     end
 
-    updateFlyButton()
+    SeaMuwwFns.updateFlyButton()
 end
 
-local function getMovementDirection(camera)
+SeaMuwwFns.getMovementDirection = function(camera)
     local direction = Vector3.zero
     local lookVector = camera.CFrame.LookVector
     local flatLook = Vector3.new(lookVector.X, 0, lookVector.Z)
@@ -1057,7 +1339,7 @@ local function getMovementDirection(camera)
     return direction
 end
 
-local function startFlight()
+SeaMuwwFns.startFlight = function()
     if flight.active then
         return true
     end
@@ -1069,7 +1351,7 @@ local function startFlight()
         or not humanoid or not humanoid.Parent
         or humanoid.Health <= 0 then
         flyButton.Text = "ไม่พบตัวละคร"
-        task.delay(1, updateFlyButton)
+        task.delay(1, SeaMuwwFns.updateFlyButton)
         return false
     end
 
@@ -1085,11 +1367,11 @@ local function startFlight()
 
     if not root or not root.Parent or root.Anchored then
         flyButton.Text = vehicleMode and "ไม่พบจุดควบคุมรถ" or "ไม่พบตัวละคร"
-        task.delay(1.5, updateFlyButton)
+        task.delay(1.5, SeaMuwwFns.updateFlyButton)
         return false
     end
 
-    stopFlight()
+    SeaMuwwFns.stopFlight()
 
     local attachment = Instance.new("Attachment")
     attachment.Name = vehicleMode and "SeaMuwwVehicleFlyAttachment" or "SeaMuwwFlyAttachment"
@@ -1144,12 +1426,12 @@ local function startFlight()
         end
 
         if not humanoid.Parent or humanoid.Health <= 0 or not root.Parent then
-            stopFlight()
+            SeaMuwwFns.stopFlight()
             return
         end
 
         if vehicleMode and humanoid.SeatPart ~= flight.vehicleSeatPart then
-            stopFlight()
+            SeaMuwwFns.stopFlight()
             return
         end
 
@@ -1159,7 +1441,7 @@ local function startFlight()
             return
         end
 
-        local direction = getMovementDirection(camera)
+        local direction = SeaMuwwFns.getMovementDirection(camera)
 
         if not vehicleMode and direction.Magnitude == 0
             and humanoid.MoveDirection.Magnitude > 0 then
@@ -1178,7 +1460,7 @@ local function startFlight()
             end
         end
 
-        linearVelocity.VectorVelocity = direction * getFlightSpeed()
+        linearVelocity.VectorVelocity = direction * SeaMuwwFns.getFlightSpeed()
 
         local look = camera.CFrame.LookVector
         local flatLook = Vector3.new(look.X, 0, look.Z)
@@ -1197,15 +1479,15 @@ local function startFlight()
         end
     end)
 
-    updateFlyButton()
+    SeaMuwwFns.updateFlyButton()
     return true
 end
 
-local function toggleFlight()
+SeaMuwwFns.toggleFlight = function()
     if flight.active then
-        stopFlight()
+        SeaMuwwFns.stopFlight()
     else
-        startFlight()
+        SeaMuwwFns.startFlight()
     end
 end
 
@@ -1214,15 +1496,16 @@ local selectedPlayer = nil
 local friendRows = {}
 local friendStatusCache = {}
 
-local function clearPlayerMarker()
+SeaMuwwFns.clearPlayerMarker = function()
     selectedPlayer = nil
     markerFrame.Visible = false
     markerInfo.Text = "ผู้เล่น\n-- สตัด"
 end
 
-local function closeFriendPanel()
-    friendPanel.Visible = false
-    body.Visible = true
+SeaMuwwFns.closeFriendPanel = function()
+    SeaMuwwFns.animatePopup(friendPanel, false, function()
+        body.Visible = true
+    end)
 end
 
 selectPlayerForMarker = function(targetPlayer)
@@ -1240,7 +1523,7 @@ selectPlayerForMarker = function(targetPlayer)
     selectedPlayer = targetPlayer
     markerFrame.Visible = true
     markerInfo.Text = targetPlayer.DisplayName .. "\nกำลังค้นหาตำแหน่ง..."
-    closeFriendPanel()
+    SeaMuwwFns.closeFriendPanel()
 end
 
 --// VOICE MONITOR -------------------------------------------------------------
@@ -1250,7 +1533,7 @@ local VOICE_SAMPLE_INTERVAL = 0.12
 local VOICE_LIST_REFRESH_INTERVAL = 0.30
 local VOICE_BILLBOARD_MAX_DISTANCE = 10000
 
-local function destroyVoiceBillboard(tracker)
+SeaMuwwFns.destroyVoiceBillboard = function(tracker)
     if tracker and tracker.billboard then
         pcall(function()
             tracker.billboard:Destroy()
@@ -1259,7 +1542,7 @@ local function destroyVoiceBillboard(tracker)
     end
 end
 
-local function destroyVoiceMeter(tracker)
+SeaMuwwFns.destroyVoiceMeter = function(tracker)
     if not tracker then
         return
     end
@@ -1281,18 +1564,18 @@ local function destroyVoiceMeter(tracker)
     tracker.meterReady = false
 end
 
-local function removeVoiceTracker(targetPlayer)
+SeaMuwwFns.removeVoiceTracker = function(targetPlayer)
     local tracker = voiceTrackers[targetPlayer]
     if not tracker then
         return
     end
 
-    destroyVoiceBillboard(tracker)
-    destroyVoiceMeter(tracker)
+    SeaMuwwFns.destroyVoiceBillboard(tracker)
+    SeaMuwwFns.destroyVoiceMeter(tracker)
     voiceTrackers[targetPlayer] = nil
 end
 
-local function clearVoiceRows()
+SeaMuwwFns.clearVoiceRows = function()
     for _, row in ipairs(voiceRows) do
         if row and row.Parent then
             row:Destroy()
@@ -1301,7 +1584,7 @@ local function clearVoiceRows()
     table.clear(voiceRows)
 end
 
-local function createVoiceBillboard(targetPlayer, tracker)
+SeaMuwwFns.createVoiceBillboard = function(targetPlayer, tracker)
     if targetPlayer == player then
         return
     end
@@ -1313,12 +1596,12 @@ local function createVoiceBillboard(targetPlayer, tracker)
     )
 
     if not adornee or not adornee:IsA("BasePart") then
-        destroyVoiceBillboard(tracker)
+        SeaMuwwFns.destroyVoiceBillboard(tracker)
         return
     end
 
     if tracker.billboard and tracker.billboard.Adornee ~= adornee then
-        destroyVoiceBillboard(tracker)
+        SeaMuwwFns.destroyVoiceBillboard(tracker)
     end
 
     if not tracker.billboard then
@@ -1338,8 +1621,8 @@ local function createVoiceBillboard(targetPlayer, tracker)
         badge.BackgroundColor3 = COLORS.green
         badge.BorderSizePixel = 0
         badge.Parent = billboard
-        addCorner(badge, 8)
-        addStroke(badge, COLORS.button, 0.18)
+        SeaMuwwFns.addCorner(badge, 8)
+        SeaMuwwFns.addStroke(badge, COLORS.button, 0.18)
 
         -- Small microphone symbol built from UI shapes (no image asset or emoji).
         local micCapsule = Instance.new("Frame")
@@ -1349,7 +1632,7 @@ local function createVoiceBillboard(targetPlayer, tracker)
         micCapsule.BackgroundColor3 = COLORS.button
         micCapsule.BorderSizePixel = 0
         micCapsule.Parent = badge
-        addCorner(micCapsule, 4)
+        SeaMuwwFns.addCorner(micCapsule, 4)
 
         local micStem = Instance.new("Frame")
         micStem.Name = "MicStem"
@@ -1366,7 +1649,7 @@ local function createVoiceBillboard(targetPlayer, tracker)
         micBase.BackgroundColor3 = COLORS.button
         micBase.BorderSizePixel = 0
         micBase.Parent = badge
-        addCorner(micBase, 2)
+        SeaMuwwFns.addCorner(micBase, 2)
 
         local status = Instance.new("TextLabel")
         status.Name = "Status"
@@ -1394,7 +1677,7 @@ local function createVoiceBillboard(targetPlayer, tracker)
     end
 end
 
-local function createVoiceMeter(targetPlayer, tracker, device)
+SeaMuwwFns.createVoiceMeter = function(targetPlayer, tracker, device)
     local now = os.clock()
     if tracker.nextMeterRetry and now < tracker.nextMeterRetry then
         return
@@ -1446,21 +1729,21 @@ local function createVoiceMeter(targetPlayer, tracker, device)
     tracker.meterReady = connectedOk and connected == true
 end
 
-local function readVoiceMicState(targetPlayer, tracker)
+SeaMuwwFns.readVoiceMicState = function(targetPlayer, tracker)
     local device = targetPlayer:FindFirstChildWhichIsA("AudioDeviceInput")
     if not device then
         tracker.micOn = false
         tracker.speaking = false
         tracker.speakingUntil = 0
-        destroyVoiceBillboard(tracker)
-        destroyVoiceMeter(tracker)
+        SeaMuwwFns.destroyVoiceBillboard(tracker)
+        SeaMuwwFns.destroyVoiceMeter(tracker)
         tracker.device = nil
         return
     end
 
     if tracker.device ~= device then
-        destroyVoiceBillboard(tracker)
-        destroyVoiceMeter(tracker)
+        SeaMuwwFns.destroyVoiceBillboard(tracker)
+        SeaMuwwFns.destroyVoiceMeter(tracker)
         tracker.device = device
         tracker.speakingUntil = 0
         tracker.aboveThresholdSamples = 0
@@ -1479,12 +1762,12 @@ local function readVoiceMicState(targetPlayer, tracker)
         tracker.speaking = false
         tracker.speakingUntil = 0
         tracker.aboveThresholdSamples = 0
-        destroyVoiceBillboard(tracker)
+        SeaMuwwFns.destroyVoiceBillboard(tracker)
         return
     end
 
     if not tracker.analyzer then
-        createVoiceMeter(targetPlayer, tracker, device)
+        SeaMuwwFns.createVoiceMeter(targetPlayer, tracker, device)
     end
 
     if tracker.analyzer and tracker.wire then
@@ -1495,8 +1778,8 @@ local function readVoiceMicState(targetPlayer, tracker)
 
         if not tracker.meterReady
             and os.clock() >= (tracker.nextMeterRetry or 0) then
-            destroyVoiceMeter(tracker)
-            createVoiceMeter(targetPlayer, tracker, device)
+            SeaMuwwFns.destroyVoiceMeter(tracker)
+            SeaMuwwFns.createVoiceMeter(targetPlayer, tracker, device)
         end
     end
 
@@ -1528,10 +1811,10 @@ local function readVoiceMicState(targetPlayer, tracker)
     tracker.speaking = tracker.meterReady == true
         and os.clock() < (tracker.speakingUntil or 0)
 
-    createVoiceBillboard(targetPlayer, tracker)
+    SeaMuwwFns.createVoiceBillboard(targetPlayer, tracker)
 end
 
-local function getPlayerDistance(targetPlayer)
+SeaMuwwFns.getPlayerDistance = function(targetPlayer)
     local character = targetPlayer.Character
     local root = character and (
         character:FindFirstChild("HumanoidRootPart")
@@ -1544,12 +1827,12 @@ local function getPlayerDistance(targetPlayer)
     return (root.Position - currentRoot.Position).Magnitude
 end
 
-local function refreshVoiceList()
+SeaMuwwFns.refreshVoiceList = function()
     if not voicePanel or not voicePanel.Visible then
         return
     end
 
-    clearVoiceRows()
+    SeaMuwwFns.clearVoiceRows()
 
     local micUsers = {}
     local speakingCount = 0
@@ -1561,7 +1844,7 @@ local function refreshVoiceList()
         end
 
         if targetPlayer.Parent == Players and tracker.micOn then
-            local distance = getPlayerDistance(targetPlayer)
+            local distance = SeaMuwwFns.getPlayerDistance(targetPlayer)
             table.insert(micUsers, {
                 player = targetPlayer,
                 tracker = tracker,
@@ -1639,7 +1922,8 @@ local function refreshVoiceList()
         row.LayoutOrder = index
         row.ZIndex = 32
         row.Parent = voiceList
-        addCorner(row, 7)
+        SeaMuwwFns.addCorner(row, 7)
+        SeaMuwwFns.addSoftGlow(row, item.speaking and COLORS.glowBlue or COLORS.glowPurple, 0.94)
 
         local nameLabel = Instance.new("TextLabel")
         nameLabel.BackgroundTransparency = 1
@@ -1694,7 +1978,9 @@ local function refreshVoiceList()
         locateButton.TextSize = 7
         locateButton.ZIndex = 33
         locateButton.Parent = row
-        addCorner(locateButton, 7)
+        SeaMuwwFns.addCorner(locateButton, 7)
+        SeaMuwwFns.addGradient(locateButton, COLORS.activeBlue, COLORS.panelTop, 90)
+        SeaMuwwFns.addSoftGlow(locateButton, COLORS.glowBlue, 0.82)
 
         locateButton.Activated:Connect(function()
             if selectPlayerForMarker then
@@ -1706,7 +1992,7 @@ local function refreshVoiceList()
     end
 end
 
-local function updateVoiceMonitor()
+SeaMuwwFns.updateVoiceMonitor = function()
     for _, targetPlayer in ipairs(Players:GetPlayers()) do
         local tracker = voiceTrackers[targetPlayer]
         if not tracker then
@@ -1722,24 +2008,27 @@ local function updateVoiceMonitor()
             voiceTrackers[targetPlayer] = tracker
         end
 
-        readVoiceMicState(targetPlayer, tracker)
+        SeaMuwwFns.readVoiceMicState(targetPlayer, tracker)
     end
 
     for targetPlayer in pairs(voiceTrackers) do
         if targetPlayer.Parent ~= Players then
-            removeVoiceTracker(targetPlayer)
+            SeaMuwwFns.removeVoiceTracker(targetPlayer)
         end
     end
 end
 
-local function closeVoiceMonitor()
-    if voicePanel then
-        voicePanel.Visible = false
-    end
+SeaMuwwFns.closeVoiceMonitor = function()
     if stopVoiceMonitor then
         stopVoiceMonitor()
     end
-    body.Visible = true
+    if voicePanel then
+        SeaMuwwFns.animatePopup(voicePanel, false, function()
+            body.Visible = true
+        end)
+    else
+        body.Visible = true
+    end
 end
 
 stopVoiceMonitor = function()
@@ -1751,10 +2040,10 @@ stopVoiceMonitor = function()
     end
 
     for targetPlayer in pairs(voiceTrackers) do
-        removeVoiceTracker(targetPlayer)
+        SeaMuwwFns.removeVoiceTracker(targetPlayer)
     end
 
-    clearVoiceRows()
+    SeaMuwwFns.clearVoiceRows()
 end
 
 startVoiceMonitor = function()
@@ -1777,33 +2066,36 @@ startVoiceMonitor = function()
 
         if sampleAccumulator >= VOICE_SAMPLE_INTERVAL then
             sampleAccumulator = 0
-            updateVoiceMonitor()
+            SeaMuwwFns.updateVoiceMonitor()
         end
 
         if voiceRefreshAccumulator >= VOICE_LIST_REFRESH_INTERVAL then
             voiceRefreshAccumulator = 0
-            refreshVoiceList()
+            SeaMuwwFns.refreshVoiceList()
         end
     end)
 
-    updateVoiceMonitor()
-    refreshVoiceList()
+    SeaMuwwFns.updateVoiceMonitor()
+    SeaMuwwFns.refreshVoiceList()
 end
 
 voiceMonitorButton.Activated:Connect(function()
     if voicePanel.Visible then
-        closeVoiceMonitor()
+        SeaMuwwFns.closeVoiceMonitor()
     else
-        friendPanel.Visible = false
-        voicePanel.Visible = true
+        if friendPanel.Visible then
+            friendPanel.Visible = false
+        end
         body.Visible = false
-        startVoiceMonitor()
+        SeaMuwwFns.animatePopup(voicePanel, true, function()
+            startVoiceMonitor()
+        end)
     end
 end)
 
-voiceCloseButton.Activated:Connect(closeVoiceMonitor)
+voiceCloseButton.Activated:Connect(SeaMuwwFns.closeVoiceMonitor)
 
-local function clearFriendRows()
+SeaMuwwFns.clearFriendRows = function()
     for _, row in ipairs(friendRows) do
         if row and row.Parent then
             row:Destroy()
@@ -1812,8 +2104,8 @@ local function clearFriendRows()
     table.clear(friendRows)
 end
 
-local function refreshFriendList()
-    clearFriendRows()
+SeaMuwwFns.refreshFriendList = function()
+    SeaMuwwFns.clearFriendRows()
 
     local query = string.lower(friendSearchBox.Text or "")
     local candidates = {}
@@ -1872,7 +2164,8 @@ local function refreshFriendList()
         row.TextTruncate = Enum.TextTruncate.AtEnd
         row.ZIndex = 22
         row.Parent = friendList
-        addCorner(row, 7)
+        SeaMuwwFns.addCorner(row, 7)
+        SeaMuwwFns.addSoftGlow(row, COLORS.glowPurple, 0.95)
 
         local rowPadding = Instance.new("UIPadding")
         rowPadding.PaddingLeft = UDim.new(0, 9)
@@ -1909,40 +2202,42 @@ end
 
 friendButton.Activated:Connect(function()
     if friendPanel.Visible then
-        closeFriendPanel()
+        SeaMuwwFns.closeFriendPanel()
     else
-        friendPanel.Visible = true
-        voicePanel.Visible = false
+        if voicePanel.Visible then
+            voicePanel.Visible = false
+        end
         if stopVoiceMonitor then stopVoiceMonitor() end
         body.Visible = false
         friendSearchBox:ReleaseFocus()
-        refreshFriendList()
+        SeaMuwwFns.refreshFriendList()
+        SeaMuwwFns.animatePopup(friendPanel, true)
     end
 end)
 
-friendCloseButton.Activated:Connect(closeFriendPanel)
-clearMarkerButton.Activated:Connect(clearPlayerMarker)
-friendSearchBox:GetPropertyChangedSignal("Text"):Connect(refreshFriendList)
+friendCloseButton.Activated:Connect(SeaMuwwFns.closeFriendPanel)
+clearMarkerButton.Activated:Connect(SeaMuwwFns.clearPlayerMarker)
+friendSearchBox:GetPropertyChangedSignal("Text"):Connect(SeaMuwwFns.refreshFriendList)
 
 local playerAddedConnection = Players.PlayerAdded:Connect(function()
     if friendPanel.Visible then
-        refreshFriendList()
+        SeaMuwwFns.refreshFriendList()
     end
 end)
 
 local playerRemovingConnection = Players.PlayerRemoving:Connect(function(leavingPlayer)
     friendStatusCache[leavingPlayer.UserId] = nil
-    removeVoiceTracker(leavingPlayer)
+    SeaMuwwFns.removeVoiceTracker(leavingPlayer)
     if voicePanel.Visible then
-        task.defer(refreshVoiceList)
+        task.defer(SeaMuwwFns.refreshVoiceList)
     end
     if leavingPlayer == selectedPlayer then
-        clearPlayerMarker()
+        SeaMuwwFns.clearPlayerMarker()
     end
     if friendPanel.Visible then
         task.defer(function()
             if friendPanel.Parent and friendPanel.Visible then
-                refreshFriendList()
+                SeaMuwwFns.refreshFriendList()
             end
         end)
     end
@@ -2052,11 +2347,11 @@ local collisionOriginals = {}
 local noclipParts = {}
 local onWaterParts = {}
 
-local function partHasCollisionOwner(part)
+SeaMuwwFns.partHasCollisionOwner = function(part)
     return noclipParts[part] == true or onWaterParts[part] == true
 end
 
-local function disableCollisionFor(part, ownerSet)
+SeaMuwwFns.disableCollisionFor = function(part, ownerSet)
     if not part or not part:IsA("BasePart") then
         return false
     end
@@ -2081,8 +2376,8 @@ local function disableCollisionFor(part, ownerSet)
     return true
 end
 
-local function restoreCollisionPart(part)
-    if not part or partHasCollisionOwner(part) then
+SeaMuwwFns.restoreCollisionPart = function(part)
+    if not part or SeaMuwwFns.partHasCollisionOwner(part) then
         return
     end
 
@@ -2095,7 +2390,7 @@ local function restoreCollisionPart(part)
     end
 end
 
-local function releaseInactiveCollisionParts(ownerSet, seenParts)
+SeaMuwwFns.releaseInactiveCollisionParts = function(ownerSet, seenParts)
     local staleParts = {}
 
     for part in pairs(ownerSet) do
@@ -2106,7 +2401,7 @@ local function releaseInactiveCollisionParts(ownerSet, seenParts)
     end
 
     for _, part in ipairs(staleParts) do
-        restoreCollisionPart(part)
+        SeaMuwwFns.restoreCollisionPart(part)
     end
 
     for part in pairs(seenParts) do
@@ -2114,7 +2409,7 @@ local function releaseInactiveCollisionParts(ownerSet, seenParts)
     end
 end
 
-local function clearCollisionOwner(ownerSet)
+SeaMuwwFns.clearCollisionOwner = function(ownerSet)
     local restoreList = {}
 
     for part in pairs(ownerSet) do
@@ -2131,7 +2426,7 @@ local function clearCollisionOwner(ownerSet)
     local function restorePass()
         for _, entry in ipairs(restoreList) do
             local part = entry.part
-            if part and not partHasCollisionOwner(part) then
+            if part and not SeaMuwwFns.partHasCollisionOwner(part) then
                 pcall(function()
                     part.CanCollide = entry.original
                 end)
@@ -2149,15 +2444,15 @@ local function clearCollisionOwner(ownerSet)
     task.delay(0.30, restorePass)
 end
 
-local function restoreAllNoclip()
-    clearCollisionOwner(noclipParts)
+SeaMuwwFns.restoreAllNoclip = function()
+    SeaMuwwFns.clearCollisionOwner(noclipParts)
 end
 
-local function restoreAllOnWater()
-    clearCollisionOwner(onWaterParts)
+SeaMuwwFns.restoreAllOnWater = function()
+    SeaMuwwFns.clearCollisionOwner(onWaterParts)
 end
 
-local function horizontalUnit(vector)
+SeaMuwwFns.horizontalUnit = function(vector)
     local flat = Vector3.new(vector.X, 0, vector.Z)
     if flat.Magnitude < 0.05 then
         return nil
@@ -2165,13 +2460,13 @@ local function horizontalUnit(vector)
     return flat.Unit
 end
 
-local function getNoclipProbeTarget()
+SeaMuwwFns.getNoclipProbeTarget = function()
     if vehicleState.isVehicle and vehicleState.seatPart
         and vehicleState.root and vehicleState.root.Parent then
 
         local root = vehicleState.root
         local model = vehicleState.model
-        local direction = horizontalUnit(root.AssemblyLinearVelocity)
+        local direction = SeaMuwwFns.horizontalUnit(root.AssemblyLinearVelocity)
 
         if not direction then
             local throttle = 0
@@ -2204,7 +2499,7 @@ local function getNoclipProbeTarget()
             end
 
             local facingPart = controlSeat or vehicleState.seatPart
-            direction = horizontalUnit(facingPart.CFrame.LookVector)
+            direction = SeaMuwwFns.horizontalUnit(facingPart.CFrame.LookVector)
             if direction and throttle < 0 then
                 direction = -direction
             end
@@ -2233,7 +2528,7 @@ local function getNoclipProbeTarget()
         return nil
     end
 
-    local direction = horizontalUnit(humanoid.MoveDirection)
+    local direction = SeaMuwwFns.horizontalUnit(humanoid.MoveDirection)
     if not direction then
         return nil
     end
@@ -2247,7 +2542,7 @@ local function getNoclipProbeTarget()
     return root, character, direction, boxCFrame, boxSize, false
 end
 
-local function isGroundSupportPart(part, root)
+SeaMuwwFns.isGroundSupportPart = function(part, root)
     if not part or not part.Parent or not root or not root.Parent then
         return false
     end
@@ -2266,7 +2561,7 @@ local function isGroundSupportPart(part, root)
         and math.abs(localPosition.Z) <= halfSize.Z
 end
 
-local function isOtherCharacterPart(part, ownContainer)
+SeaMuwwFns.isOtherCharacterPart = function(part, ownContainer)
     if not part or not part.Parent then
         return false
     end
@@ -2279,16 +2574,16 @@ local function isOtherCharacterPart(part, ownContainer)
     return model:FindFirstChildOfClass("Humanoid") ~= nil
 end
 
-local function updateNoclip()
+SeaMuwwFns.updateNoclip = function()
     if not noclipEnabled then
         return
     end
 
     local root, container, direction, boxCFrame, boxSize, isVehicle =
-        getNoclipProbeTarget()
+        SeaMuwwFns.getNoclipProbeTarget()
 
     if not root or not direction or not boxCFrame or not boxSize then
-        restoreAllNoclip()
+        SeaMuwwFns.restoreAllNoclip()
         return
     end
 
@@ -2351,12 +2646,12 @@ local function updateNoclip()
             return false
         end
 
-        if isGroundSupportPart(part, root)
-            or isOtherCharacterPart(part, container) then
+        if SeaMuwwFns.isGroundSupportPart(part, root)
+            or SeaMuwwFns.isOtherCharacterPart(part, container) then
             return false
         end
 
-        local changed = disableCollisionFor(part, noclipParts)
+        local changed = SeaMuwwFns.disableCollisionFor(part, noclipParts)
         if changed then
             seenParts[part] = true
         end
@@ -2383,8 +2678,8 @@ local function updateNoclip()
         for _, part in ipairs(parts) do
             if part:IsA("BasePart") then
                 local changed = markObstacle(part)
-                if changed or isGroundSupportPart(part, root)
-                    or isOtherCharacterPart(part, container) then
+                if changed or SeaMuwwFns.isGroundSupportPart(part, root)
+                    or SeaMuwwFns.isOtherCharacterPart(part, container) then
                     addExcluded(part)
                 end
             end
@@ -2440,10 +2735,10 @@ local function updateNoclip()
         castParams.FilterDescendantsInstances = exclude
     end
 
-    releaseInactiveCollisionParts(noclipParts, seenParts)
+    SeaMuwwFns.releaseInactiveCollisionParts(noclipParts, seenParts)
 end
 
-local function updateNoclipButton()
+SeaMuwwFns.updateNoclipButton = function()
     if noclipEnabled then
         noclipButton.Text = "ทะลุด้านหน้า  |  เปิด"
         noclipButton.TextColor3 = COLORS.green
@@ -2458,16 +2753,16 @@ end
 noclipButton.Activated:Connect(function()
     noclipEnabled = not noclipEnabled
     if noclipEnabled then
-        updateNoclip()
+        SeaMuwwFns.updateNoclip()
     else
-        restoreAllNoclip()
+        SeaMuwwFns.restoreAllNoclip()
     end
-    updateNoclipButton()
+    SeaMuwwFns.updateNoclipButton()
 end)
 
 local onWaterY = nil
 local onWaterTarget = nil
-local function isOnWaterVehicleReady()
+SeaMuwwFns.isOnWaterVehicleReady = function()
     return vehicleState
         and vehicleState.isVehicle == true
         and vehicleState.seatPart ~= nil
@@ -2476,29 +2771,29 @@ local function isOnWaterVehicleReady()
         and vehicleState.root.Parent ~= nil
 end
 
-local function getOnWaterTarget()
-    if isOnWaterVehicleReady() then
+SeaMuwwFns.getOnWaterTarget = function()
+    if SeaMuwwFns.isOnWaterVehicleReady() then
         return vehicleState.root, vehicleState.model, true
     end
 
     return nil, nil, false
 end
 
-local function refreshOnWaterTarget(forceCapture)
+SeaMuwwFns.refreshOnWaterTarget = function(forceCapture)
     if not onWaterEnabled then
         return
     end
 
-    local root = getOnWaterTarget()
+    local root = SeaMuwwFns.getOnWaterTarget()
     if forceCapture or root ~= onWaterTarget then
-        clearCollisionOwner(onWaterParts)
+        SeaMuwwFns.clearCollisionOwner(onWaterParts)
         onWaterTarget = root
         onWaterY = root and root.Position.Y or nil
     end
 end
 
-local function updateOnWaterHeight(deltaTime)
-    if not onWaterEnabled or onWaterY == nil or not isOnWaterVehicleReady() then
+SeaMuwwFns.updateOnWaterHeight = function(deltaTime)
+    if not onWaterEnabled or onWaterY == nil or not SeaMuwwFns.isOnWaterVehicleReady() then
         return
     end
 
@@ -2518,17 +2813,17 @@ local function updateOnWaterHeight(deltaTime)
     -- Match the current Fly speed level and clamp frame time to avoid a
     -- sudden height jump after a lag spike or window focus pause.
     local safeDelta = math.clamp(tonumber(deltaTime) or 0, 0, 0.05)
-    local verticalSpeed = getFlightSpeed()
+    local verticalSpeed = SeaMuwwFns.getFlightSpeed()
     onWaterY += verticalInput * verticalSpeed * safeDelta
 end
 
-local function getOnWaterDirection(root)
-    if not isOnWaterVehicleReady() or not root or not root.Parent then
+SeaMuwwFns.getOnWaterDirection = function(root)
+    if not SeaMuwwFns.isOnWaterVehicleReady() or not root or not root.Parent then
         return nil
     end
 
     local velocity = root.AssemblyLinearVelocity
-    local direction = horizontalUnit(velocity)
+    local direction = SeaMuwwFns.horizontalUnit(velocity)
     if direction then
         return direction
     end
@@ -2549,7 +2844,7 @@ local function getOnWaterDirection(root)
 
     if math.abs(throttle) > 0.01 then
         local facingPart = controlSeat or vehicleState.seatPart
-        direction = horizontalUnit(facingPart.CFrame.LookVector)
+        direction = SeaMuwwFns.horizontalUnit(facingPart.CFrame.LookVector)
         if direction and throttle < 0 then
             direction = -direction
         end
@@ -2559,19 +2854,19 @@ local function getOnWaterDirection(root)
     return nil
 end
 
-local function updateOnWaterLock()
+SeaMuwwFns.updateOnWaterLock = function()
     if not onWaterEnabled then
         return
     end
 
-    local root, container, isVehicle = getOnWaterTarget()
+    local root, container, isVehicle = SeaMuwwFns.getOnWaterTarget()
     if root ~= onWaterTarget then
-        refreshOnWaterTarget(true)
-        root, container, isVehicle = getOnWaterTarget()
+        SeaMuwwFns.refreshOnWaterTarget(true)
+        root, container, isVehicle = SeaMuwwFns.getOnWaterTarget()
     end
 
     if not root or not root.Parent or not isVehicle or onWaterY == nil then
-        restoreAllOnWater()
+        SeaMuwwFns.restoreAllOnWater()
         return
     end
 
@@ -2591,14 +2886,14 @@ local function updateOnWaterLock()
     end
 end
 
-local function updateOnWaterCollision()
+SeaMuwwFns.updateOnWaterCollision = function()
     if not onWaterEnabled then
         return
     end
 
-    local root, container, isVehicle = getOnWaterTarget()
+    local root, container, isVehicle = SeaMuwwFns.getOnWaterTarget()
     if not root or not root.Parent or not isVehicle or onWaterY == nil then
-        restoreAllOnWater()
+        SeaMuwwFns.restoreAllOnWater()
         return
     end
 
@@ -2646,12 +2941,12 @@ local function updateOnWaterCollision()
         if not part or not part:IsA("BasePart") then
             return false
         end
-        if isGroundSupportPart(part, root)
-            or isOtherCharacterPart(part, container) then
+        if SeaMuwwFns.isGroundSupportPart(part, root)
+            or SeaMuwwFns.isOtherCharacterPart(part, container) then
             return false
         end
 
-        local changed = disableCollisionFor(part, onWaterParts)
+        local changed = SeaMuwwFns.disableCollisionFor(part, onWaterParts)
         if changed then
             seenParts[part] = true
         end
@@ -2678,7 +2973,7 @@ local function updateOnWaterCollision()
 
     -- Sweep in the actual X/Z travel direction. Since the direction is
     -- recalculated from movement, this works forward, backward and sideways.
-    local direction = getOnWaterDirection(root)
+    local direction = SeaMuwwFns.getOnWaterDirection(root)
     if direction then
         local velocity = root.AssemblyLinearVelocity
         local horizontalSpeed = Vector3.new(velocity.X, 0, velocity.Z).Magnitude
@@ -2723,15 +3018,15 @@ local function updateOnWaterCollision()
         end
     end
 
-    releaseInactiveCollisionParts(onWaterParts, seenParts)
+    SeaMuwwFns.releaseInactiveCollisionParts(onWaterParts, seenParts)
 end
 
-local function updateOnWaterButton()
+SeaMuwwFns.updateOnWaterButton = function()
     if onWaterEnabled then
         onWaterButton.Text = "ล็อกระดับรถ  |  เปิด"
         onWaterButton.TextColor3 = COLORS.cyan
         onWaterButton.BackgroundColor3 = COLORS.activeBlue
-    elseif isOnWaterVehicleReady() then
+    elseif SeaMuwwFns.isOnWaterVehicleReady() then
         onWaterButton.Text = "ล็อกระดับรถ  |  ปิด"
         onWaterButton.TextColor3 = COLORS.text
         onWaterButton.BackgroundColor3 = COLORS.button
@@ -2742,63 +3037,63 @@ local function updateOnWaterButton()
     end
 end
 
-local function setOnWaterEnabled(enabled)
-    if enabled and not isOnWaterVehicleReady() then
+SeaMuwwFns.setOnWaterEnabled = function(enabled)
+    if enabled and not SeaMuwwFns.isOnWaterVehicleReady() then
         if onWaterEnabled then
             onWaterEnabled = false
-            restoreAllOnWater()
+            SeaMuwwFns.restoreAllOnWater()
             onWaterTarget = nil
             onWaterY = nil
         end
-        updateOnWaterButton()
+        SeaMuwwFns.updateOnWaterButton()
         return false
     end
 
     if onWaterEnabled == enabled then
-        updateOnWaterButton()
+        SeaMuwwFns.updateOnWaterButton()
         return onWaterEnabled
     end
 
     onWaterEnabled = enabled
 
     if onWaterEnabled then
-        refreshOnWaterTarget(true)
+        SeaMuwwFns.refreshOnWaterTarget(true)
         if not onWaterTarget or onWaterY == nil then
             onWaterEnabled = false
-            restoreAllOnWater()
+            SeaMuwwFns.restoreAllOnWater()
             onWaterTarget = nil
             onWaterY = nil
         else
-            updateOnWaterLock()
-            updateOnWaterCollision()
+            SeaMuwwFns.updateOnWaterLock()
+            SeaMuwwFns.updateOnWaterCollision()
         end
     else
-        restoreAllOnWater()
+        SeaMuwwFns.restoreAllOnWater()
         onWaterTarget = nil
         onWaterY = nil
     end
 
-    updateOnWaterButton()
+    SeaMuwwFns.updateOnWaterButton()
     return onWaterEnabled
 end
 
 onWaterButton.Activated:Connect(function()
-    if not onWaterEnabled and not isOnWaterVehicleReady() then
-        updateOnWaterButton()
+    if not onWaterEnabled and not SeaMuwwFns.isOnWaterVehicleReady() then
+        SeaMuwwFns.updateOnWaterButton()
         return
     end
 
-    setOnWaterEnabled(not onWaterEnabled)
+    SeaMuwwFns.setOnWaterEnabled(not onWaterEnabled)
 end)
 
-local function updateBoostSliderUI()
+SeaMuwwFns.updateBoostSliderUI = function()
     local ratio = boostPercent / MAX_BOOST_PERCENT
     boostFill.Size = UDim2.new(ratio, 0, 1, 0)
     boostKnob.Position = UDim2.new(ratio, 0, 0.5, 0)
     boostValueLabel.Text = string.format("เพิ่มความเร็ว  +%d%%", boostPercent)
 end
 
-local function restoreVehicleProperties()
+SeaMuwwFns.restoreVehicleProperties = function()
     if not vehicleState.isDriver then
         return
     end
@@ -2815,8 +3110,8 @@ local function restoreVehicleProperties()
     end
 end
 
-local function restoreVehicleTuning()
-    restoreVehicleProperties()
+SeaMuwwFns.restoreVehicleTuning = function()
+    SeaMuwwFns.restoreVehicleProperties()
 
     vehicleState.controlSeat = nil
     vehicleState.original = nil
@@ -2833,7 +3128,7 @@ local function restoreVehicleTuning()
     vehicleState.passengerBoostAttempts = 0
 end
 
-local function getModelName(seatPart, model)
+SeaMuwwFns.getModelName = function(seatPart, model)
     if model and model.Name then
         return model.Name
     end
@@ -2843,7 +3138,7 @@ local function getModelName(seatPart, model)
     return "Vehicle"
 end
 
-local function modelLooksLikeVehicle(model, seatPart)
+SeaMuwwFns.modelLooksLikeVehicle = function(model, seatPart)
     if not model then
         return seatPart and seatPart:IsA("VehicleSeat")
     end
@@ -2895,7 +3190,7 @@ local function modelLooksLikeVehicle(model, seatPart)
     return partCount >= 6 and seatPart and seatPart:IsA("Seat")
 end
 
-local function readNumericVehicleSpeed(model, seatPart, controlSeat)
+SeaMuwwFns.readNumericVehicleSpeed = function(model, seatPart, controlSeat)
     if controlSeat then
         local ok, value = pcall(function()
             return controlSeat.MaxSpeed
@@ -2932,19 +3227,19 @@ local function readNumericVehicleSpeed(model, seatPart, controlSeat)
     return nil
 end
 
-local function restoreDetectedVehicle()
-    restoreVehicleTuning()
+SeaMuwwFns.restoreDetectedVehicle = function()
+    SeaMuwwFns.restoreVehicleTuning()
     vehicleState.seatPart = nil
     vehicleState.model = nil
     vehicleState.lastSpeed = 0
 end
 
-local function setDetectedSeat(seatPart)
+SeaMuwwFns.setDetectedSeat = function(seatPart)
     if seatPart == vehicleState.seatPart then
         return
     end
 
-    restoreDetectedVehicle()
+    SeaMuwwFns.restoreDetectedVehicle()
 
     if not seatPart or not seatPart.Parent then
         return
@@ -2990,7 +3285,7 @@ local function setDetectedSeat(seatPart)
             or firstVehicleSeat
     end
 
-    local isVehicle = controlSeat ~= nil or modelLooksLikeVehicle(model, seatPart)
+    local isVehicle = controlSeat ~= nil or SeaMuwwFns.modelLooksLikeVehicle(model, seatPart)
     vehicleState.isVehicle = isVehicle
     vehicleState.isCustom = isVehicle and controlSeat == nil
 
@@ -3062,7 +3357,7 @@ local function setDetectedSeat(seatPart)
 
     vehicleState.root = root
 
-    local baseSpeed, speedSource = readNumericVehicleSpeed(model, seatPart, controlSeat)
+    local baseSpeed, speedSource = SeaMuwwFns.readNumericVehicleSpeed(model, seatPart, controlSeat)
     local isEstimated = false
 
     if not baseSpeed or baseSpeed <= 0 then
@@ -3108,7 +3403,7 @@ local function setDetectedSeat(seatPart)
     end
 end
 
-local function applyVehicleSeatSettings()
+SeaMuwwFns.applyVehicleSeatSettings = function()
     if not vehicleState.isDriver then
         return
     end
@@ -3143,7 +3438,7 @@ local function applyVehicleSeatSettings()
     end)
 end
 
-local function getVehicleThrottle()
+SeaMuwwFns.getVehicleThrottle = function()
     local controlSeat = vehicleState.controlSeat
     local throttle = 0
 
@@ -3180,7 +3475,7 @@ end
 
 local STUDS_PER_SECOND_TO_KMH = 1.008
 
-local function updateVehicleSpeedReadout()
+SeaMuwwFns.updateVehicleSpeedReadout = function()
     local seatPart = vehicleState.seatPart
     local root = vehicleState.root
 
@@ -3210,9 +3505,9 @@ local function updateVehicleSpeedReadout()
         vehicleBoostEnabled and COLORS.green or COLORS.text
 end
 
-local function updateVehicleStatus()
-    updateOnWaterButton()
-    updateVehicleSpeedReadout()
+SeaMuwwFns.updateVehicleStatus = function()
+    SeaMuwwFns.updateOnWaterButton()
+    SeaMuwwFns.updateVehicleSpeedReadout()
     local seatPart = vehicleState.seatPart
 
     if not seatPart or not seatPart.Parent then
@@ -3226,7 +3521,7 @@ local function updateVehicleStatus()
         return
     end
 
-    local vehicleName = getModelName(seatPart, vehicleState.model)
+    local vehicleName = SeaMuwwFns.getModelName(seatPart, vehicleState.model)
 
     if not vehicleState.isVehicle then
         vehicleStatus.Text = "ที่นั่ง  |  " .. vehicleName
@@ -3256,7 +3551,7 @@ local function updateVehicleStatus()
     end
 end
 
-local function updateVehicleButton()
+SeaMuwwFns.updateVehicleButton = function()
     if vehicleBoostEnabled then
         vehicleButton.Text = "บูสต์  |  เปิด"
         vehicleButton.TextColor3 = COLORS.green
@@ -3268,7 +3563,7 @@ local function updateVehicleButton()
     end
 end
 
-local function updateVehicleBoost(deltaTime)
+SeaMuwwFns.updateVehicleBoost = function(deltaTime)
     if not vehicleBoostEnabled or not vehicleState.isVehicle
         or not vehicleState.seatPart or not vehicleState.root then
         return
@@ -3304,7 +3599,7 @@ local function updateVehicleBoost(deltaTime)
 
     local velocity = root.AssemblyLinearVelocity
     local forwardSpeed = velocity:Dot(forward)
-    local throttle = getVehicleThrottle()
+    local throttle = SeaMuwwFns.getVehicleThrottle()
     local targetSpeed = vehicleState.baseSpeed * (1 + boostPercent / 100)
     local now = os.clock()
 
@@ -3409,38 +3704,38 @@ local function updateVehicleBoost(deltaTime)
     vehicleState.lastSpeed = root.AssemblyLinearVelocity.Magnitude
 end
 
-local function refreshVehicleBoost()
+SeaMuwwFns.refreshVehicleBoost = function()
     if vehicleBoostEnabled and vehicleState.isVehicle then
-        applyVehicleSeatSettings()
+        SeaMuwwFns.applyVehicleSeatSettings()
     end
-    updateVehicleStatus()
+    SeaMuwwFns.updateVehicleStatus()
 end
 
-local function setBoostPercent(value)
+SeaMuwwFns.setBoostPercent = function(value)
     local snapped = math.floor((value / BOOST_STEP) + 0.5) * BOOST_STEP
     boostPercent = math.clamp(snapped, MIN_BOOST_PERCENT, MAX_BOOST_PERCENT)
-    updateBoostSliderUI()
+    SeaMuwwFns.updateBoostSliderUI()
 
     if vehicleBoostEnabled then
-        applyVehicleSeatSettings()
+        SeaMuwwFns.applyVehicleSeatSettings()
     end
-    updateVehicleStatus()
+    SeaMuwwFns.updateVehicleStatus()
 end
 
 local sliderDragging = false
 
-local function setBoostFromScreenX(screenX)
+SeaMuwwFns.setBoostFromScreenX = function(screenX)
     local width = math.max(1, boostTrack.AbsoluteSize.X)
     local left = boostTrack.AbsolutePosition.X
     local ratio = math.clamp((screenX - left) / width, 0, 1)
-    setBoostPercent(ratio * MAX_BOOST_PERCENT)
+    SeaMuwwFns.setBoostPercent(ratio * MAX_BOOST_PERCENT)
 end
 
 boostTrack.InputBegan:Connect(function(input)
     if input.UserInputType == Enum.UserInputType.MouseButton1
         or input.UserInputType == Enum.UserInputType.Touch then
         sliderDragging = true
-        setBoostFromScreenX(input.Position.X)
+        SeaMuwwFns.setBoostFromScreenX(input.Position.X)
     end
 end)
 
@@ -3449,7 +3744,7 @@ local sliderMoveConnection = UserInputService.InputChanged:Connect(function(inpu
         input.UserInputType == Enum.UserInputType.MouseMovement
         or input.UserInputType == Enum.UserInputType.Touch
     ) then
-        setBoostFromScreenX(input.Position.X)
+        SeaMuwwFns.setBoostFromScreenX(input.Position.X)
     end
 end)
 
@@ -3462,75 +3757,75 @@ end)
 
 vehicleButton.Activated:Connect(function()
     vehicleBoostEnabled = not vehicleBoostEnabled
-    updateVehicleButton()
+    SeaMuwwFns.updateVehicleButton()
 
     if vehicleBoostEnabled then
-        applyVehicleSeatSettings()
+        SeaMuwwFns.applyVehicleSeatSettings()
     else
         -- Restore tuning but keep the detected seat and its original values.
         -- This allows the next ON toggle to re-apply the selected percentage.
-        restoreVehicleProperties()
+        SeaMuwwFns.restoreVehicleProperties()
     end
 
-    updateVehicleStatus()
+    SeaMuwwFns.updateVehicleStatus()
 end)
 
-local function refreshDetectedSeat(seatPart)
+SeaMuwwFns.refreshDetectedSeat = function(seatPart)
     if seatPart ~= vehicleState.seatPart then
         local oldVehicleModel = vehicleState.model
         local newVehicleModel = seatPart and seatPart:FindFirstAncestorOfClass("Model")
 
         if noclipEnabled and oldVehicleModel and oldVehicleModel ~= newVehicleModel then
-            restoreAllNoclip()
+            SeaMuwwFns.restoreAllNoclip()
         end
         if onWaterEnabled and oldVehicleModel ~= newVehicleModel then
-            restoreAllOnWater()
+            SeaMuwwFns.restoreAllOnWater()
         end
 
         if flight.active and flight.vehicleMode then
-            stopFlight()
+            SeaMuwwFns.stopFlight()
         end
 
-        setDetectedSeat(seatPart)
+        SeaMuwwFns.setDetectedSeat(seatPart)
 
         if vehicleBoostEnabled and vehicleState.isVehicle then
-            applyVehicleSeatSettings()
+            SeaMuwwFns.applyVehicleSeatSettings()
         end
 
         if noclipEnabled then
-            updateNoclip()
+            SeaMuwwFns.updateNoclip()
         end
         if onWaterEnabled then
-            if not isOnWaterVehicleReady() then
-                setOnWaterEnabled(false)
+            if not SeaMuwwFns.isOnWaterVehicleReady() then
+                SeaMuwwFns.setOnWaterEnabled(false)
             else
-                refreshOnWaterTarget(true)
-                updateOnWaterLock()
-                updateOnWaterCollision()
+                SeaMuwwFns.refreshOnWaterTarget(true)
+                SeaMuwwFns.updateOnWaterLock()
+                SeaMuwwFns.updateOnWaterCollision()
             end
         end
     end
 
-    updateOnWaterButton()
-    updateVehicleStatus()
+    SeaMuwwFns.updateOnWaterButton()
+    SeaMuwwFns.updateVehicleStatus()
 end
 
 --// SLIDER INITIAL STATE -----------------------------------------------------
-updateBoostSliderUI()
-updateVehicleButton()
+SeaMuwwFns.updateBoostSliderUI()
+SeaMuwwFns.updateVehicleButton()
 
 --// BUTTON ACTIONS -----------------------------------------------------------
 plusButton.Activated:Connect(function()
     speedLevel = math.min(speedLevel + 1, MAX_SPEED_LEVEL)
-    updateSpeedLabel()
+    SeaMuwwFns.updateSpeedLabel()
 end)
 
 minusButton.Activated:Connect(function()
     speedLevel = math.max(speedLevel - 1, MIN_SPEED_LEVEL)
-    updateSpeedLabel()
+    SeaMuwwFns.updateSpeedLabel()
 end)
 
-flyButton.Activated:Connect(toggleFlight)
+flyButton.Activated:Connect(SeaMuwwFns.toggleFlight)
 
 --// INPUT --------------------------------------------------------------------
 local inputBeganConnection = UserInputService.InputBegan:Connect(function(input, gameProcessed)
@@ -3547,7 +3842,7 @@ end)
 local inputEndedConnection = UserInputService.InputEnded:Connect(function(input)
     if input.UserInputType == Enum.UserInputType.Keyboard then
         keyState[input.KeyCode] = nil
-    elseif isPressInput(input) then
+    elseif SeaMuwwFns.isPressInput(input) then
         guiAscendHeld = false
         guiDescendHeld = false
         upButton.BackgroundColor3 = COLORS.button
@@ -3555,20 +3850,20 @@ local inputEndedConnection = UserInputService.InputEnded:Connect(function(input)
     end
 end)
 
-local focusReleasedConnection = UserInputService.WindowFocusReleased:Connect(clearKeyState)
+local focusReleasedConnection = UserInputService.WindowFocusReleased:Connect(SeaMuwwFns.clearKeyState)
 
 --// CHARACTER / VEHICLE DETECTION -------------------------------------------
-local function setCharacter(character)
-    stopFlight()
+SeaMuwwFns.setCharacter = function(character)
+    SeaMuwwFns.stopFlight()
     if onWaterEnabled then
-        setOnWaterEnabled(false)
+        SeaMuwwFns.setOnWaterEnabled(false)
     end
     if noclipEnabled then
         if currentCharacter then
-            restoreAllNoclip()
+            SeaMuwwFns.restoreAllNoclip()
         end
         if vehicleState and vehicleState.model then
-            restoreAllNoclip()
+            SeaMuwwFns.restoreAllNoclip()
         end
     end
 
@@ -3581,7 +3876,7 @@ local function setCharacter(character)
         diedConnection = nil
     end
 
-    restoreDetectedVehicle()
+    SeaMuwwFns.restoreDetectedVehicle()
 
     currentCharacter = character
     currentHumanoid = character:WaitForChild("Humanoid", 10)
@@ -3597,50 +3892,50 @@ local function setCharacter(character)
 
     seatedConnection = currentHumanoid.Seated:Connect(function(active, seatPart)
         if active then
-            refreshDetectedSeat(seatPart or currentHumanoid.SeatPart)
+            SeaMuwwFns.refreshDetectedSeat(seatPart or currentHumanoid.SeatPart)
         else
-            refreshDetectedSeat(nil)
+            SeaMuwwFns.refreshDetectedSeat(nil)
         end
     end)
 
     diedConnection = currentHumanoid.Died:Connect(function()
-        stopFlight()
+        SeaMuwwFns.stopFlight()
         if onWaterEnabled then
-            setOnWaterEnabled(false)
+            SeaMuwwFns.setOnWaterEnabled(false)
         end
         if noclipEnabled then
             if currentCharacter then
-                restoreAllNoclip()
+                SeaMuwwFns.restoreAllNoclip()
             end
             if vehicleState and vehicleState.model then
-                restoreAllNoclip()
+                SeaMuwwFns.restoreAllNoclip()
             end
         end
-        restoreDetectedVehicle()
-        updateVehicleStatus()
+        SeaMuwwFns.restoreDetectedVehicle()
+        SeaMuwwFns.updateVehicleStatus()
     end)
 
-    refreshDetectedSeat(currentHumanoid.SeatPart)
-    updateFlyButton()
+    SeaMuwwFns.refreshDetectedSeat(currentHumanoid.SeatPart)
+    SeaMuwwFns.updateFlyButton()
 end
 
 local characterAddedConnection = player.CharacterAdded:Connect(function(character)
-    task.spawn(setCharacter, character)
+    task.spawn(SeaMuwwFns.setCharacter, character)
 end)
 
 local characterRemovingConnection = player.CharacterRemoving:Connect(function(character)
     if character == currentCharacter then
-        stopFlight()
+        SeaMuwwFns.stopFlight()
         if onWaterEnabled then
-            setOnWaterEnabled(false)
+            SeaMuwwFns.setOnWaterEnabled(false)
         end
         if noclipEnabled then
-            restoreAllNoclip()
+            SeaMuwwFns.restoreAllNoclip()
             if vehicleState and vehicleState.model then
-                restoreAllNoclip()
+                SeaMuwwFns.restoreAllNoclip()
             end
         end
-        restoreDetectedVehicle()
+        SeaMuwwFns.restoreDetectedVehicle()
 
         if seatedConnection then
             seatedConnection:Disconnect()
@@ -3654,16 +3949,16 @@ local characterRemovingConnection = player.CharacterRemoving:Connect(function(ch
         currentCharacter = nil
         currentHumanoid = nil
         currentRoot = nil
-        updateVehicleStatus()
+        SeaMuwwFns.updateVehicleStatus()
     end
 end)
 
 if player.Character then
-    task.spawn(setCharacter, player.Character)
+    task.spawn(SeaMuwwFns.setCharacter, player.Character)
 else
     task.spawn(function()
         local character = player.CharacterAdded:Wait()
-        setCharacter(character)
+        SeaMuwwFns.setCharacter(character)
     end)
 end
 
@@ -3678,7 +3973,7 @@ local vehicleMonitorConnection = RunService.Heartbeat:Connect(function(deltaTime
         end
 
         if actualSeat ~= vehicleState.seatPart then
-            refreshDetectedSeat(actualSeat)
+            SeaMuwwFns.refreshDetectedSeat(actualSeat)
         end
     end
 
@@ -3687,22 +3982,22 @@ local vehicleMonitorConnection = RunService.Heartbeat:Connect(function(deltaTime
         local noclipInterval = vehicleState.isVehicle and 0.035 or 0.05
         if noclipAccumulator >= noclipInterval then
             noclipAccumulator = 0
-            updateNoclip()
+            SeaMuwwFns.updateNoclip()
         end
     else
         noclipAccumulator = 0
     end
 
     if onWaterEnabled then
-        if not isOnWaterVehicleReady() then
-            setOnWaterEnabled(false)
+        if not SeaMuwwFns.isOnWaterVehicleReady() then
+            SeaMuwwFns.setOnWaterEnabled(false)
         else
-            updateOnWaterHeight(deltaTime)
-            updateOnWaterLock()
+            SeaMuwwFns.updateOnWaterHeight(deltaTime)
+            SeaMuwwFns.updateOnWaterLock()
             onWaterAccumulator += deltaTime
             if onWaterAccumulator >= 0.04 then
                 onWaterAccumulator = 0
-                updateOnWaterCollision()
+                SeaMuwwFns.updateOnWaterCollision()
             end
         end
     else
@@ -3713,8 +4008,8 @@ local vehicleMonitorConnection = RunService.Heartbeat:Connect(function(deltaTime
         vehicleSettingsAccumulator += deltaTime
         if vehicleSettingsAccumulator >= 0.35 then
             vehicleSettingsAccumulator = 0
-            applyVehicleSeatSettings()
-            updateVehicleStatus()
+            SeaMuwwFns.applyVehicleSeatSettings()
+            SeaMuwwFns.updateVehicleStatus()
         end
 
         -- Refresh the occupied control-seat driver identity periodically.
@@ -3733,39 +4028,39 @@ local vehicleMonitorConnection = RunService.Heartbeat:Connect(function(deltaTime
                 vehicleState.lastPassengerBoostAt = 0
                 vehicleState.passengerBoostAttempts = 0
                 if vehicleState.isDriver then
-                    applyVehicleSeatSettings()
+                    SeaMuwwFns.applyVehicleSeatSettings()
                 end
-                updateVehicleStatus()
+                SeaMuwwFns.updateVehicleStatus()
             end
         end
 
-        updateVehicleBoost(deltaTime)
+        SeaMuwwFns.updateVehicleBoost(deltaTime)
     end
 
     vehicleStatusAccumulator += deltaTime
     if vehicleStatusAccumulator >= 0.1 then
         vehicleStatusAccumulator = 0
-        updateVehicleStatus()
+        SeaMuwwFns.updateVehicleStatus()
     end
 end)
 
 --// CLEANUP ------------------------------------------------------------------
 local cleanedUp = false
 
-local function cleanup(fromGui)
+SeaMuwwFns.cleanup = function(fromGui)
     if cleanedUp then
         return
     end
     cleanedUp = true
 
-    stopFlight()
+    SeaMuwwFns.stopFlight()
     if onWaterEnabled then
-        setOnWaterEnabled(false)
+        SeaMuwwFns.setOnWaterEnabled(false)
     end
-    restoreDetectedVehicle()
-    restoreAllNoclip()
-    restoreAllOnWater()
-    clearPlayerMarker()
+    SeaMuwwFns.restoreDetectedVehicle()
+    SeaMuwwFns.restoreAllNoclip()
+    SeaMuwwFns.restoreAllOnWater()
+    SeaMuwwFns.clearPlayerMarker()
     friendPanel.Visible = false
     voicePanel.Visible = false
     if stopVoiceMonitor then
@@ -3830,17 +4125,17 @@ local function cleanup(fromGui)
 end
 
 gui.Destroying:Connect(function()
-    cleanup(true)
+    SeaMuwwFns.cleanup(true)
 end)
 
 script.Destroying:Connect(function()
-    cleanup(false)
+    SeaMuwwFns.cleanup(false)
 end)
 
-updateSpeedLabel()
-updateFlyButton()
-updateVehicleButton()
-updateNoclipButton()
-updateOnWaterButton()
-updateVehicleStatus()
-refreshFriendList()
+SeaMuwwFns.updateSpeedLabel()
+SeaMuwwFns.updateFlyButton()
+SeaMuwwFns.updateVehicleButton()
+SeaMuwwFns.updateNoclipButton()
+SeaMuwwFns.updateOnWaterButton()
+SeaMuwwFns.updateVehicleStatus()
+SeaMuwwFns.refreshFriendList()
