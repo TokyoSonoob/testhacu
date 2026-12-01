@@ -1,5 +1,5 @@
 --[[
-    SEAMUWW V31 LOCAL - PHYSICS SKY AUTOPILOT TO PLAYERS AND SAVED LOCATIONS / ระบบบิน / ยานพาหนะ / เครื่องมือ
+    SEAMUWW V32 LOCAL - PARKED VEHICLE HOLD + LOCAL CUBE PLATFORM + PHYSICS SKY AUTOPILOT TO PLAYERS AND SAVED LOCATIONS / ระบบบิน / ยานพาหนะ / เครื่องมือ
     LocalScript ไฟล์เดียว: GUI SeaMuww พร้อมระบบบิน บูสต์รถ ทะลุด้านหน้า OnWater ค้นหาผู้เล่น และระบบขับรถบินด้วยฟิสิกส์จริง ความเร็วเป้าหมาย 200 กม./ชม. พร้อมตรวจสอบไมโครโฟน
 
     Install in StarterPlayer > StarterPlayerScripts.
@@ -13,6 +13,15 @@
       - LocalScript-only: relies on Roblox automatic network ownership for the seated vehicle.
         A client script cannot force server network ownership; server-owned vehicles may rubber-band.
       - Keeps vehicle collision enabled and does not alter Humanoid movement states.
+
+    Local Parking:
+      - When enabled, freezes the latest driven vehicle locally after the player exits.
+      - Pressing the same button again releases the local parking lock.
+      - This cannot prevent server-side despawning or persist after leaving the server.
+
+    Cube Platform:
+      - Creates a 120 x 120 stud anchored, collidable platform just below the player's feet.
+      - The platform is local to this client; press the button again to remove it.
 
     Fly:
       W/A/S/D = horizontal movement relative to camera
@@ -110,7 +119,7 @@ frame.BackgroundColor3 = COLORS.panel
 frame.BackgroundTransparency = 0.38
 frame.BorderSizePixel = 0
 frame.Position = UDim2.new(0.04, -16, 0.08, 12)
-frame.Size = UDim2.fromOffset(340, 566)
+frame.Size = UDim2.fromOffset(340, 612)
 frame.ClipsDescendants = true
 frame.ZIndex = 1
 frame.Parent = gui
@@ -131,7 +140,7 @@ do
 
         local viewport = camera.ViewportSize
         local targetScale = math.clamp(
-            math.min(1, (viewport.X - 20) / 340, (viewport.Y - 20) / 526),
+            math.min(1, (viewport.X - 20) / 340, (viewport.Y - 20) / 612),
             0.72,
             1
         )
@@ -248,7 +257,7 @@ title.BackgroundTransparency = 1
 title.Position = UDim2.fromOffset(16, 7)
 title.Size = UDim2.fromOffset(190, 24)
 title.Font = Enum.Font.GothamBold
-title.Text = "SeaMuww  /  V21"
+title.Text = "SeaMuww  /  V32"
 title.TextColor3 = COLORS.text
 title.TextSize = 18
 title.TextXAlignment = Enum.TextXAlignment.Left
@@ -375,7 +384,7 @@ do
 
     makeCard("FlightCard", UDim2.fromOffset(12, 10), UDim2.fromOffset(316, 142))
     makeCard("VehicleCard", UDim2.fromOffset(12, 160), UDim2.fromOffset(316, 266))
-    makeCard("ToolsCard", UDim2.fromOffset(12, 428), UDim2.fromOffset(316, 84))
+    makeCard("ToolsCard", UDim2.fromOffset(12, 428), UDim2.fromOffset(316, 128))
 end
 
 local function makeButton(name, text, position, size, background)
@@ -804,6 +813,24 @@ local voiceMonitorButton = makeButton(
 )
 voiceMonitorButton.TextSize = 10
 
+local parkButton = makeButton(
+    "ParkVehicleToggle",
+    "จอดค้าง  •  ปิด",
+    UDim2.fromOffset(24, 514),
+    UDim2.fromOffset(142, 34),
+    COLORS.button
+)
+parkButton.TextSize = 9
+
+local cubeButton = makeButton(
+    "CubePlatformToggle",
+    "สร้าง Cube",
+    UDim2.fromOffset(174, 514),
+    UDim2.fromOffset(142, 34),
+    COLORS.activeBlue
+)
+cubeButton.TextSize = 10
+
 STATE.voicePanel = nil
 STATE.voiceStatusLabel = nil
 STATE.voiceList = nil
@@ -1221,7 +1248,7 @@ attachPopupMotion(STATE.voicePanel)
 
 --// COLLAPSE / EXPAND --------------------------------------------------------
 STATE.expanded = true
-STATE.expandedSize = UDim2.fromOffset(340, 566)
+STATE.expandedSize = UDim2.fromOffset(340, 612)
 STATE.collapsedSize = UDim2.fromOffset(340, 54)
 STATE.collapseTween = nil
 collapseButton.Activated:Connect(function()
@@ -2167,11 +2194,11 @@ local function teleportToPlayer(targetPlayer, locationData)
         end
 
         controllerAttachment = Instance.new("Attachment")
-        controllerAttachment.Name = "SeaMuwwV31FlightAttachment"
+        controllerAttachment.Name = "SeaMuwwV32FlightAttachment"
         controllerAttachment.Parent = vehicleRoot
 
         linearVelocity = Instance.new("LinearVelocity")
-        linearVelocity.Name = "SeaMuwwV31FlightVelocity"
+        linearVelocity.Name = "SeaMuwwV32FlightVelocity"
         linearVelocity.Attachment0 = controllerAttachment
         linearVelocity.RelativeTo = Enum.ActuatorRelativeTo.World
         linearVelocity.VelocityConstraintMode = Enum.VelocityConstraintMode.Vector
@@ -2181,7 +2208,7 @@ local function teleportToPlayer(targetPlayer, locationData)
         linearVelocity.Parent = vehicleRoot
 
         alignOrientation = Instance.new("AlignOrientation")
-        alignOrientation.Name = "SeaMuwwV31FlightOrientation"
+        alignOrientation.Name = "SeaMuwwV32FlightOrientation"
         alignOrientation.Mode = Enum.OrientationAlignmentMode.OneAttachment
         alignOrientation.Attachment0 = controllerAttachment
         alignOrientation.CFrame = vehicleRoot.CFrame.Rotation
@@ -3305,6 +3332,14 @@ vehicleState = {
     lastPassengerBoostAt = 0,
     passengerBoostAttempts = 0,
 }
+
+-- Local-only parking: the most recently driven vehicle can be frozen at its
+-- current parked coordinates when the player exits. This cannot override a
+-- server-owned vehicle or persist after leaving the server.
+STATE.parkOnExitEnabled = true
+STATE.lastDrivenVehicle = nil
+STATE.parkedVehicle = nil
+STATE.cubePlatform = nil
 
 STATE.vehicleStatusAccumulator = 0
 STATE.vehicleSettingsAccumulator = 0
@@ -4454,8 +4489,20 @@ local function updateVehicleSpeedReadout()
 
     if not seatPart or not seatPart.Parent or not vehicleState.isVehicle
         or not root or not root.Parent then
-        vehicleSpeedStatus.Text = "ปัจจุบัน: -- สตัด/วิ  |  -- กม./ชม.\nสูงสุด: -- สตัด/วิ  |  -- กม./ชม.\nพิกัดรถ: X --  |  Y --  |  Z --"
-        vehicleSpeedStatus.TextColor3 = COLORS.muted
+        local parked = STATE.parkedVehicle
+        local parkedRoot = parked and parked.root
+        if parkedRoot and parkedRoot.Parent then
+            vehicleSpeedStatus.Text = string.format(
+                "รถจอดค้าง\nพิกัดรถ: X %.1f | Y %.1f | Z %.1f",
+                parkedRoot.Position.X,
+                parkedRoot.Position.Y,
+                parkedRoot.Position.Z
+            )
+            vehicleSpeedStatus.TextColor3 = COLORS.green
+        else
+            vehicleSpeedStatus.Text = "ปัจจุบัน: -- สตัด/วิ  |  -- กม./ชม.\nสูงสุด: -- สตัด/วิ  |  -- กม./ชม.\nพิกัดรถ: X --  |  Y --  |  Z --"
+            vehicleSpeedStatus.TextColor3 = COLORS.muted
+        end
         return
     end
 
@@ -4487,7 +4534,15 @@ local function updateVehicleStatus()
     local seatPart = vehicleState.seatPart
 
     if not seatPart or not seatPart.Parent then
-        if STATE.vehicleBoostEnabled then
+        local parked = STATE.parkedVehicle
+        if parked and parked.model and parked.model.Parent then
+            vehicleStatus.Text = "จอดค้าง • " .. parked.model.Name
+            vehicleStatus.TextColor3 = COLORS.green
+        elseif STATE.parkOnExitEnabled and STATE.lastDrivenVehicle
+            and STATE.lastDrivenVehicle.model and STATE.lastDrivenVehicle.model.Parent then
+            vehicleStatus.Text = "รถล่าสุด • รอจอดค้าง"
+            vehicleStatus.TextColor3 = COLORS.cyan
+        elseif STATE.vehicleBoostEnabled then
             vehicleStatus.Text = "บูสต์ • รอรถ"
             vehicleStatus.TextColor3 = COLORS.purple
         else
@@ -4746,10 +4801,271 @@ vehicleButton.Activated:Connect(function()
     updateVehicleStatus()
 end)
 
+local function updateParkButton()
+    if STATE.parkOnExitEnabled then
+        parkButton.Text = "จอดค้าง  •  เปิด"
+        parkButton.TextColor3 = COLORS.green
+        parkButton.BackgroundColor3 = COLORS.activeGreen
+    else
+        parkButton.Text = "จอดค้าง  •  ปิด"
+        parkButton.TextColor3 = COLORS.text
+        parkButton.BackgroundColor3 = COLORS.button
+    end
+end
+
+local function updateCubeButton()
+    if STATE.cubePlatform and STATE.cubePlatform.Parent then
+        cubeButton.Text = "ลบ Cube"
+        cubeButton.TextColor3 = COLORS.cyan
+        cubeButton.BackgroundColor3 = COLORS.activeBlue
+    else
+        cubeButton.Text = "สร้าง Cube"
+        cubeButton.TextColor3 = COLORS.text
+        cubeButton.BackgroundColor3 = COLORS.button
+    end
+end
+
+local function makeVehicleSnapshot()
+    if not vehicleState.isVehicle or not vehicleState.model or not vehicleState.model.Parent
+        or not vehicleState.root or not vehicleState.root.Parent then
+        return nil
+    end
+
+    return {
+        model = vehicleState.model,
+        root = vehicleState.root,
+        seatPart = vehicleState.seatPart,
+        lastCFrame = vehicleState.root.CFrame,
+    }
+end
+
+local function rememberCurrentDrivenVehicle()
+    local snapshot = makeVehicleSnapshot()
+    if not snapshot then
+        return
+    end
+
+    local isLikelyDriver = vehicleState.isDriver
+        or (vehicleState.seatPart and vehicleState.seatPart:IsA("VehicleSeat"))
+    if isLikelyDriver then
+        STATE.lastDrivenVehicle = snapshot
+    end
+end
+
+local function collectVehicleParts(snapshot)
+    local parts = {}
+    local seen = {}
+    local character = player.Character
+
+    local function addPart(part)
+        if not part or not part:IsA("BasePart") or seen[part] then
+            return
+        end
+        if character and part:IsDescendantOf(character) then
+            return
+        end
+        seen[part] = true
+        table.insert(parts, part)
+    end
+
+    if snapshot.model and snapshot.model.Parent then
+        for _, descendant in ipairs(snapshot.model:GetDescendants()) do
+            addPart(descendant)
+        end
+    end
+    addPart(snapshot.root)
+
+    if snapshot.root and snapshot.root.Parent then
+        local ok, connected = pcall(function()
+            return snapshot.root:GetConnectedParts(true)
+        end)
+        if ok and connected then
+            for _, part in ipairs(connected) do
+                addPart(part)
+            end
+        end
+    end
+
+    return parts
+end
+
+local function releaseParkedVehicle()
+    local parked = STATE.parkedVehicle
+    if not parked then
+        return
+    end
+
+    for part, wasAnchored in pairs(parked.originalAnchored or {}) do
+        if part and part.Parent then
+            pcall(function()
+                part.Anchored = wasAnchored
+            end)
+        end
+    end
+
+    STATE.parkedVehicle = nil
+    updateParkButton()
+    updateVehicleStatus()
+end
+
+local function parkVehicleSnapshot(snapshot)
+    if not snapshot or not snapshot.model or not snapshot.model.Parent
+        or not snapshot.root or not snapshot.root.Parent then
+        return false
+    end
+
+    -- Keep only the latest parked vehicle under this local parking controller.
+    if STATE.parkedVehicle and STATE.parkedVehicle.model ~= snapshot.model then
+        releaseParkedVehicle()
+    end
+
+    local parts = collectVehicleParts(snapshot)
+    if #parts == 0 then
+        return false
+    end
+
+    local originalAnchored = {}
+    for _, part in ipairs(parts) do
+        originalAnchored[part] = part.Anchored
+    end
+
+    -- Stop motion before anchoring so the vehicle remains at the exact spot
+    -- where it was left rather than preserving a rolling velocity.
+    pcall(function()
+        snapshot.root.AssemblyLinearVelocity = Vector3.zero
+        snapshot.root.AssemblyAngularVelocity = Vector3.zero
+    end)
+
+    for _, part in ipairs(parts) do
+        if not originalAnchored[part] then
+            pcall(function()
+                part.Anchored = true
+            end)
+        end
+    end
+
+    STATE.parkedVehicle = {
+        model = snapshot.model,
+        root = snapshot.root,
+        originalAnchored = originalAnchored,
+        parkedCFrame = snapshot.root.CFrame,
+    }
+    STATE.lastDrivenVehicle = snapshot
+    updateParkButton()
+    updateVehicleStatus()
+    return true
+end
+
+local function toggleCubePlatform()
+    if STATE.cubePlatform and STATE.cubePlatform.Parent then
+        STATE.cubePlatform:Destroy()
+        STATE.cubePlatform = nil
+        updateCubeButton()
+        return
+    end
+
+    local character = player.Character
+    local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+    local root = character and character:FindFirstChild("HumanoidRootPart")
+    if not root or not root:IsA("BasePart") then
+        vehicleStatus.Text = "สร้าง Cube ไม่ได้ • ไม่พบตัวละคร"
+        vehicleStatus.TextColor3 = COLORS.red
+        return
+    end
+
+    local hipHeight = humanoid and humanoid.HipHeight or 2
+    local feetY = root.Position.Y - hipHeight - (root.Size.Y * 0.5)
+    local boundsOk, boundsCFrame, boundsSize = pcall(function()
+        return character:GetBoundingBox()
+    end)
+    if boundsOk and boundsCFrame and boundsSize then
+        local boundsFeetY = boundsCFrame.Position.Y - (boundsSize.Y * 0.5)
+        if math.abs(boundsFeetY - feetY) < 8 then
+            feetY = boundsFeetY
+        end
+    end
+
+    local thickness = 2
+    local topY = feetY + 0.12
+
+    local platform = Instance.new("Part")
+    platform.Name = "SeaMuww_CubePlatform_" .. tostring(player.UserId)
+    platform.Size = Vector3.new(120, thickness, 120)
+    platform.CFrame = CFrame.new(
+        root.Position.X,
+        topY - (thickness * 0.5),
+        root.Position.Z
+    )
+    platform.Anchored = true
+    platform.CanCollide = true
+    platform.CanTouch = true
+    platform.CanQuery = true
+    platform.CastShadow = true
+    platform.Material = Enum.Material.SmoothPlastic
+    platform.Color = Color3.fromRGB(91, 111, 255)
+    platform.Transparency = 0.16
+    platform.TopSurface = Enum.SurfaceType.Smooth
+    platform.BottomSurface = Enum.SurfaceType.Smooth
+    platform.CustomPhysicalProperties = PhysicalProperties.new(0.75, 0.85, 0.25, 1, 1)
+    platform.Parent = workspace
+
+    STATE.cubePlatform = platform
+    updateCubeButton()
+end
+
+parkButton.Activated:Connect(function()
+    STATE.parkOnExitEnabled = not STATE.parkOnExitEnabled
+
+    if STATE.parkOnExitEnabled then
+        rememberCurrentDrivenVehicle()
+        local currentSeat = STATE.currentHumanoid and STATE.currentHumanoid.SeatPart
+        if currentSeat and vehicleState.isVehicle then
+            vehicleStatus.Text = "จะจอดค้างเมื่อออกจากรถ"
+            vehicleStatus.TextColor3 = COLORS.cyan
+        elseif STATE.lastDrivenVehicle then
+            if not parkVehicleSnapshot(STATE.lastDrivenVehicle) then
+                vehicleStatus.Text = "จอดค้างไม่ได้ • รถไม่อยู่แล้ว"
+                vehicleStatus.TextColor3 = COLORS.red
+            end
+        else
+            vehicleStatus.Text = "ยังไม่มีรถคันล่าสุด"
+            vehicleStatus.TextColor3 = COLORS.muted
+        end
+    else
+        releaseParkedVehicle()
+    end
+
+    updateParkButton()
+    updateVehicleStatus()
+end)
+
+cubeButton.Activated:Connect(toggleCubePlatform)
+
+updateParkButton()
+updateCubeButton()
+
 local function refreshDetectedSeat(seatPart)
     if seatPart ~= vehicleState.seatPart then
         local oldVehicleModel = vehicleState.model
         local newVehicleModel = seatPart and seatPart:FindFirstAncestorOfClass("Model")
+        local departingSnapshot = nil
+
+        if not seatPart and vehicleState.seatPart and vehicleState.isVehicle then
+            departingSnapshot = makeVehicleSnapshot()
+            if departingSnapshot then
+                local wasDriving = vehicleState.isDriver
+                    or vehicleState.seatPart:IsA("VehicleSeat")
+                if wasDriving then
+                    STATE.lastDrivenVehicle = departingSnapshot
+                end
+            end
+        end
+
+        if seatPart and STATE.parkedVehicle and STATE.parkedVehicle.model
+            and seatPart:IsDescendantOf(STATE.parkedVehicle.model) then
+            -- Re-entering the parked car releases the local parking lock.
+            releaseParkedVehicle()
+        end
 
         if STATE.noclipEnabled and oldVehicleModel and oldVehicleModel ~= newVehicleModel then
             restoreAllNoclip()
@@ -4763,6 +5079,10 @@ local function refreshDetectedSeat(seatPart)
         end
 
         setDetectedSeat(seatPart)
+
+        if seatPart and vehicleState.isVehicle then
+            rememberCurrentDrivenVehicle()
+        end
 
         if STATE.vehicleBoostEnabled and vehicleState.isVehicle then
             applyVehicleSeatSettings()
@@ -4779,6 +5099,22 @@ local function refreshDetectedSeat(seatPart)
                 updateOnWaterLock()
                 updateOnWaterCollision()
             end
+        end
+
+        if departingSnapshot and STATE.parkOnExitEnabled then
+            task.delay(0.12, function()
+                if not STATE.parkOnExitEnabled then
+                    return
+                end
+                local activeSeat = STATE.currentHumanoid and STATE.currentHumanoid.SeatPart
+                if activeSeat and departingSnapshot.model
+                    and activeSeat:IsDescendantOf(departingSnapshot.model) then
+                    return
+                end
+                if parkVehicleSnapshot(departingSnapshot) then
+                    updateVehicleStatus()
+                end
+            end)
         end
     end
 
@@ -4951,6 +5287,11 @@ STATE.vehicleMonitorConnection = RunService.Heartbeat:Connect(function(deltaTime
         if actualSeat ~= vehicleState.seatPart then
             refreshDetectedSeat(actualSeat)
         end
+
+        if actualSeat and vehicleState.isVehicle and vehicleState.root
+            and (vehicleState.isDriver or (vehicleState.seatPart and vehicleState.seatPart:IsA("VehicleSeat"))) then
+            rememberCurrentDrivenVehicle()
+        end
     end
 
     if STATE.noclipEnabled then
@@ -5033,6 +5374,11 @@ local function cleanup(fromGui)
     if STATE.onWaterEnabled then
         setOnWaterEnabled(false)
     end
+    releaseParkedVehicle()
+    if STATE.cubePlatform and STATE.cubePlatform.Parent then
+        STATE.cubePlatform:Destroy()
+        STATE.cubePlatform = nil
+    end
     restoreDetectedVehicle()
     restoreAllNoclip()
     restoreAllOnWater()
@@ -5113,5 +5459,7 @@ updateFlyButton()
 updateVehicleButton()
 updateNoclipButton()
 updateOnWaterButton()
+updateParkButton()
+updateCubeButton()
 updateVehicleStatus()
 refreshFriendList()
