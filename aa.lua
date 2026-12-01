@@ -2,7 +2,7 @@
     SEAMUWW V32 LOCAL - PARKED VEHICLE HOLD + LOCAL CUBE PLATFORM + PHYSICS SKY AUTOPILOT TO PLAYERS AND SAVED LOCATIONS / ระบบบิน / ยานพาหนะ / เครื่องมือ
     LocalScript ไฟล์เดียว: GUI SeaMuww พร้อมระบบบิน บูสต์รถ ทะลุด้านหน้า OnWater ค้นหาผู้เล่น และระบบขับรถบินด้วยฟิสิกส์จริง ความเร็วเป้าหมาย 200 กม./ชม. พร้อมตรวจสอบไมโครโฟน
 
-    Install in StarterPlayer > StarterPlayerScripts.
+    Install in StarterPlayer > StarterPlayerScripts. 
 
     Physics Sky Autopilot:
       - Only available while seated in a detected vehicle.
