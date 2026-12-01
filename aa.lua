@@ -1,6 +1,6 @@
 --[[
-    ARCEUS FLY V3 - FLY + VEHICLE BOOST V18
-    Single LocalScript with Fly, Vehicle Boost, Noclip, OnWater, Friend Finder and Voice Monitor.
+    SEAMUWW V19 - ระบบบิน / ยานพาหนะ / เครื่องมือ
+    LocalScript ไฟล์เดียว: GUI SeaMuww พร้อมระบบบิน บูสต์รถ ทะลุด้านหน้า OnWater ค้นหาผู้เล่น และตรวจสอบไมโครโฟน
 
     Install in StarterPlayer > StarterPlayerScripts.
 
@@ -24,14 +24,6 @@
       - Client-simulated assembly: adds a smooth forward/reverse velocity assist.
       - Generic custom vehicle seats: attempts velocity assist when a vehicle-like
         model is detected and a valid unanchored assembly root is available.
-
-    My Vehicles:
-      - Records vehicles only when the local player is verified in a driver seat.
-      - Keeps references to up to 30 original driven vehicles for this session.
-      - FLOAT moves the original model smoothly toward the local player at standing ground level; it never clones it.
-      - The vehicle bounding-box bottom is aligned to the destination ground.
-      - Movement is cancelled if the vehicle disappears or becomes occupied.
-      - A vehicle removed by the server cannot be restored by this LocalScript.
 
     Front Noclip:
       - Uses body/front overlap checks plus a vehicle-sized forward sweep.
@@ -62,35 +54,36 @@ end
 
 local playerGui = player:WaitForChild("PlayerGui")
 
-local previousGui = playerGui:FindFirstChild("ArceusFlyGui")
-if previousGui then
-    previousGui:Destroy()
+for _, oldGuiName in ipairs({"SeaMuwwGui", "ArceusFlyGui"}) do
+    local previousGui = playerGui:FindFirstChild(oldGuiName)
+    if previousGui then
+        previousGui:Destroy()
+    end
 end
 
 --// THEME --------------------------------------------------------------------
 local COLORS = {
-    panel = Color3.fromRGB(250, 247, 250),
-    panelTop = Color3.fromRGB(238, 230, 243),
-    panelInner = Color3.fromRGB(244, 239, 247),
-    purple = Color3.fromRGB(151, 124, 172),
-    purpleDark = Color3.fromRGB(126, 101, 147),
-    pink = Color3.fromRGB(221, 184, 204),
-    cyan = Color3.fromRGB(111, 158, 177),
-    text = Color3.fromRGB(67, 58, 73),
-    muted = Color3.fromRGB(139, 129, 146),
-    green = Color3.fromRGB(89, 142, 114),
-    red = Color3.fromRGB(177, 108, 125),
-    button = Color3.fromRGB(255, 253, 255),
-    disabled = Color3.fromRGB(239, 235, 242),
-    activeGreen = Color3.fromRGB(231, 243, 235),
-    activeBlue = Color3.fromRGB(231, 241, 246),
-    activePink = Color3.fromRGB(247, 235, 241),
-    track = Color3.fromRGB(225, 217, 232),
+    panel = Color3.fromRGB(11, 10, 20),
+    panelTop = Color3.fromRGB(25, 18, 45),
+    panelInner = Color3.fromRGB(18, 20, 38),
+    purple = Color3.fromRGB(164, 105, 255),
+    purpleDark = Color3.fromRGB(100, 62, 180),
+    blue = Color3.fromRGB(76, 137, 255),
+    cyan = Color3.fromRGB(105, 193, 255),
+    text = Color3.fromRGB(240, 236, 255),
+    muted = Color3.fromRGB(160, 153, 184),
+    green = Color3.fromRGB(100, 224, 177),
+    red = Color3.fromRGB(255, 112, 145),
+    button = Color3.fromRGB(31, 26, 51),
+    disabled = Color3.fromRGB(36, 32, 49),
+    activeGreen = Color3.fromRGB(25, 67, 58),
+    activeBlue = Color3.fromRGB(27, 51, 88),
+    track = Color3.fromRGB(55, 45, 82),
 }
 
 --// GUI ----------------------------------------------------------------------
 local gui = Instance.new("ScreenGui")
-gui.Name = "ArceusFlyGui"
+gui.Name = "SeaMuwwGui"
 gui.ResetOnSpawn = false
 gui.IgnoreGuiInset = true
 gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
@@ -122,7 +115,7 @@ frameCorner.CornerRadius = UDim.new(0, 13)
 frameCorner.Parent = frame
 
 local frameStroke = Instance.new("UIStroke")
-frameStroke.Color = COLORS.pink
+frameStroke.Color = COLORS.blue
 frameStroke.Thickness = 1.2
 frameStroke.Transparency = 0.24
 frameStroke.Parent = frame
@@ -145,7 +138,7 @@ title.BackgroundTransparency = 1
 title.Position = UDim2.fromOffset(14, 5)
 title.Size = UDim2.fromOffset(180, 19)
 title.Font = Enum.Font.GothamBold
-title.Text = "ARCEUS FLY"
+title.Text = "SeaMuww"
 title.TextColor3 = COLORS.text
 title.TextSize = 15
 title.TextXAlignment = Enum.TextXAlignment.Left
@@ -157,7 +150,7 @@ subtitle.BackgroundTransparency = 1
 subtitle.Position = UDim2.fromOffset(15, 24)
 subtitle.Size = UDim2.fromOffset(210, 13)
 subtitle.Font = Enum.Font.GothamMedium
-subtitle.Text = "FLIGHT / VEHICLE / TOOLS"
+subtitle.Text = "ระบบบิน • ยานพาหนะ • เครื่องมือ"
 subtitle.TextColor3 = COLORS.muted
 subtitle.TextSize = 8
 subtitle.TextXAlignment = Enum.TextXAlignment.Left
@@ -276,7 +269,7 @@ speedCaption.BackgroundTransparency = 1
 speedCaption.Position = UDim2.fromOffset(15, 51)
 speedCaption.Size = UDim2.fromOffset(35, 30)
 speedCaption.Font = Enum.Font.GothamBold
-speedCaption.Text = "SPD"
+speedCaption.Text = "เร็ว"
 speedCaption.TextColor3 = COLORS.muted
 speedCaption.TextSize = 9
 speedCaption.TextXAlignment = Enum.TextXAlignment.Left
@@ -319,23 +312,23 @@ speedUnit.BackgroundTransparency = 1
 speedUnit.Position = UDim2.fromOffset(198, 51)
 speedUnit.Size = UDim2.fromOffset(48, 30)
 speedUnit.Font = Enum.Font.GothamMedium
-speedUnit.Text = "LEVEL"
+speedUnit.Text = "ระดับ"
 speedUnit.TextColor3 = COLORS.muted
 speedUnit.TextSize = 9
 speedUnit.Parent = body
 
 local upButton = makeButton(
     "AscendButton",
-    "UP",
+    "ขึ้น",
     UDim2.fromOffset(13, 88),
     UDim2.fromOffset(136, 30),
     COLORS.button
 )
-upButton.TextSize = 10
+upButton.TextSize = 11
 
 local downButton = makeButton(
     "DescendButton",
-    "DOWN",
+    "ลง",
     UDim2.fromOffset(157, 88),
     UDim2.fromOffset(136, 30),
     COLORS.button
@@ -357,7 +350,7 @@ vehicleTitle.BackgroundTransparency = 1
 vehicleTitle.Position = UDim2.fromOffset(15, 130)
 vehicleTitle.Size = UDim2.fromOffset(276, 17)
 vehicleTitle.Font = Enum.Font.GothamBold
-vehicleTitle.Text = "VEHICLE BOOST"
+vehicleTitle.Text = "เพิ่มความเร็วรถ"
 vehicleTitle.TextColor3 = COLORS.text
 vehicleTitle.TextSize = 10
 vehicleTitle.TextXAlignment = Enum.TextXAlignment.Left
@@ -371,7 +364,7 @@ vehicleStatus.BorderSizePixel = 0
 vehicleStatus.Position = UDim2.fromOffset(13, 208)
 vehicleStatus.Size = UDim2.fromOffset(280, 24)
 vehicleStatus.Font = Enum.Font.GothamMedium
-vehicleStatus.Text = "NO VEHICLE"
+vehicleStatus.Text = "ไม่ได้อยู่บนรถ"
 vehicleStatus.TextColor3 = COLORS.muted
 vehicleStatus.TextSize = 9
 vehicleStatus.TextWrapped = false
@@ -386,7 +379,7 @@ vehicleSpeedStatus.BorderSizePixel = 0
 vehicleSpeedStatus.Position = UDim2.fromOffset(13, 236)
 vehicleSpeedStatus.Size = UDim2.fromOffset(280, 34)
 vehicleSpeedStatus.Font = Enum.Font.GothamMedium
-vehicleSpeedStatus.Text = "NOW: -- st/s  |  -- km/h\nMAX: -- st/s  |  -- km/h"
+vehicleSpeedStatus.Text = "ปัจจุบัน: -- สตัด/วิ | -- กม./ชม.\nสูงสุด: -- สตัด/วิ | -- กม./ชม."
 vehicleSpeedStatus.TextColor3 = COLORS.text
 vehicleSpeedStatus.TextSize = 8
 vehicleSpeedStatus.TextXAlignment = Enum.TextXAlignment.Left
@@ -401,7 +394,7 @@ boostValueLabel.BackgroundTransparency = 1
 boostValueLabel.Position = UDim2.fromOffset(15, 276)
 boostValueLabel.Size = UDim2.fromOffset(276, 18)
 boostValueLabel.Font = Enum.Font.GothamBold
-boostValueLabel.Text = "BOOST  +100%"
+boostValueLabel.Text = "เพิ่มความเร็ว  +100%"
 boostValueLabel.TextColor3 = COLORS.purple
 boostValueLabel.TextSize = 10
 boostValueLabel.TextXAlignment = Enum.TextXAlignment.Left
@@ -460,7 +453,7 @@ boostMaxLabel.Parent = body
 
 local vehicleButton = makeButton(
     "VehicleBoostToggle",
-    "BOOST  |  OFF",
+    "บูสต์  |  ปิด",
     UDim2.fromOffset(13, 128),
     UDim2.fromOffset(136, 34),
     COLORS.button
@@ -468,7 +461,7 @@ local vehicleButton = makeButton(
 
 local noclipButton = makeButton(
     "NoclipToggle",
-    "NOCLIP  |  OFF",
+    "ทะลุด้านหน้า  |  ปิด",
     UDim2.fromOffset(157, 128),
     UDim2.fromOffset(136, 34),
     COLORS.button
@@ -477,7 +470,7 @@ noclipButton.TextSize = 9
 
 local onWaterButton = makeButton(
     "OnWaterToggle",
-    "ON WATER  |  CAR ONLY",
+    "ล็อกระดับรถ  |  ใช้บนรถ",
     UDim2.fromOffset(13, 168),
     UDim2.fromOffset(136, 34),
     COLORS.button
@@ -486,7 +479,7 @@ onWaterButton.TextSize = 9
 
 local friendButton = makeButton(
     "FindFriend",
-    "FIND PLAYER",
+    "ค้นหาผู้เล่น",
     UDim2.fromOffset(157, 168),
     UDim2.fromOffset(136, 34),
     COLORS.button
@@ -495,7 +488,7 @@ friendButton.TextSize = 10
 
 local voiceMonitorButton = makeButton(
     "VoiceMonitor",
-    "VOICE MONITOR",
+    "ตรวจสอบไมค์",
     UDim2.fromOffset(13, 326),
     UDim2.fromOffset(280, 29),
     COLORS.button
@@ -522,7 +515,7 @@ hint.BorderSizePixel = 0
 hint.Position = UDim2.fromOffset(13, 340)
 hint.Size = UDim2.fromOffset(280, 14)
 hint.Font = Enum.Font.GothamMedium
-hint.Text = "UP / DOWN: FLY OR ON WATER HEIGHT"
+hint.Text = "ปุ่มขึ้น/ลง: บิน หรือปรับระดับรถ"
 hint.TextColor3 = COLORS.muted
 hint.TextSize = 8
 hint.Parent = body
@@ -548,7 +541,7 @@ friendHeader.BackgroundTransparency = 1
 friendHeader.Position = UDim2.fromOffset(10, 8)
 friendHeader.Size = UDim2.fromOffset(205, 25)
 friendHeader.Font = Enum.Font.GothamBold
-friendHeader.Text = "FIND PLAYER"
+friendHeader.Text = "ค้นหาผู้เล่น"
 friendHeader.TextColor3 = COLORS.text
 friendHeader.TextSize = 12
 friendHeader.TextXAlignment = Enum.TextXAlignment.Left
@@ -577,7 +570,7 @@ friendSearchBox.BackgroundColor3 = COLORS.panelInner
 friendSearchBox.BorderSizePixel = 0
 friendSearchBox.ClearTextOnFocus = false
 friendSearchBox.Font = Enum.Font.Gotham
-friendSearchBox.PlaceholderText = "Search player name..."
+friendSearchBox.PlaceholderText = "พิมพ์ชื่อผู้เล่นที่ต้องการค้นหา..."
 friendSearchBox.PlaceholderColor3 = COLORS.muted
 friendSearchBox.Text = ""
 friendSearchBox.TextColor3 = COLORS.text
@@ -593,7 +586,7 @@ friendCountLabel.BackgroundTransparency = 1
 friendCountLabel.Position = UDim2.fromOffset(10, 78)
 friendCountLabel.Size = UDim2.fromOffset(260, 17)
 friendCountLabel.Font = Enum.Font.GothamMedium
-friendCountLabel.Text = "PLAYERS IN THIS SERVER"
+friendCountLabel.Text = "ผู้เล่นในเซิร์ฟเวอร์"
 friendCountLabel.TextColor3 = COLORS.muted
 friendCountLabel.TextSize = 8
 friendCountLabel.TextXAlignment = Enum.TextXAlignment.Left
@@ -604,10 +597,10 @@ local clearMarkerButton = Instance.new("TextButton")
 clearMarkerButton.Name = "ClearMarker"
 clearMarkerButton.Position = UDim2.fromOffset(8, 100)
 clearMarkerButton.Size = UDim2.fromOffset(264, 30)
-clearMarkerButton.BackgroundColor3 = COLORS.activePink
+clearMarkerButton.BackgroundColor3 = COLORS.activeBlue
 clearMarkerButton.BorderSizePixel = 0
 clearMarkerButton.Font = Enum.Font.GothamBold
-clearMarkerButton.Text = "CLEAR MARKER"
+clearMarkerButton.Text = "ลบหมุดตำแหน่ง"
 clearMarkerButton.TextColor3 = COLORS.red
 clearMarkerButton.TextSize = 9
 clearMarkerButton.ZIndex = 21
@@ -638,7 +631,7 @@ friendPanelHint.BackgroundTransparency = 1
 friendPanelHint.Position = UDim2.fromOffset(10, 302)
 friendPanelHint.Size = UDim2.fromOffset(260, 13)
 friendPanelHint.Font = Enum.Font.GothamMedium
-friendPanelHint.Text = "SELECT A PLAYER TO SHOW THE DIRECTION ARROW"
+friendPanelHint.Text = "เลือกผู้เล่นเพื่อแสดงลูกศรบอกทิศทาง"
 friendPanelHint.TextColor3 = COLORS.muted
 friendPanelHint.TextSize = 7
 friendPanelHint.ZIndex = 21
@@ -663,7 +656,7 @@ voiceHeader.BackgroundTransparency = 1
 voiceHeader.Position = UDim2.fromOffset(10, 8)
 voiceHeader.Size = UDim2.fromOffset(205, 25)
 voiceHeader.Font = Enum.Font.GothamBold
-voiceHeader.Text = "VOICE MONITOR"
+voiceHeader.Text = "สถานะไมโครโฟน"
 voiceHeader.TextColor3 = COLORS.text
 voiceHeader.TextSize = 12
 voiceHeader.TextXAlignment = Enum.TextXAlignment.Left
@@ -690,7 +683,7 @@ voiceStatusLabel.BackgroundTransparency = 1
 voiceStatusLabel.Position = UDim2.fromOffset(10, 37)
 voiceStatusLabel.Size = UDim2.fromOffset(260, 16)
 voiceStatusLabel.Font = Enum.Font.GothamMedium
-voiceStatusLabel.Text = "CHECKING VOICE CHAT..."
+voiceStatusLabel.Text = "กำลังตรวจสอบไมโครโฟน..."
 voiceStatusLabel.TextColor3 = COLORS.muted
 voiceStatusLabel.TextSize = 8
 voiceStatusLabel.TextXAlignment = Enum.TextXAlignment.Left
@@ -721,7 +714,7 @@ voicePanelHint.BackgroundTransparency = 1
 voicePanelHint.Position = UDim2.fromOffset(10, 283)
 voicePanelHint.Size = UDim2.fromOffset(260, 22)
 voicePanelHint.Font = Enum.Font.GothamMedium
-voicePanelHint.Text = "LIVE = SPEECH DETECTED  |  MIC ON = QUIET"
+voicePanelHint.Text = "กำลังพูด = พบเสียง  |  เปิดไมค์ = ยังเงียบ"
 voicePanelHint.TextColor3 = COLORS.muted
 voicePanelHint.TextSize = 7
 voicePanelHint.TextWrapped = true
@@ -760,7 +753,7 @@ markerInfo.BackgroundTransparency = 1
 markerInfo.Position = UDim2.fromOffset(40, 3)
 markerInfo.Size = UDim2.fromOffset(113, 36)
 markerInfo.Font = Enum.Font.GothamBold
-markerInfo.Text = "PLAYER\n-- studs"
+markerInfo.Text = "ผู้เล่น\n-- สตัด"
 markerInfo.TextColor3 = COLORS.text
 markerInfo.TextSize = 8
 markerInfo.TextXAlignment = Enum.TextXAlignment.Left
@@ -930,11 +923,11 @@ end
 
 local function updateFlyButton()
     if flight.active then
-        flyButton.Text = flight.vehicleMode and "VEHICLE FLY  |  ON" or "FLY  |  ON"
+        flyButton.Text = flight.vehicleMode and "บินรถ  |  เปิด" or "บิน  |  เปิด"
         flyButton.BackgroundColor3 = COLORS.activeGreen
         flyButton.TextColor3 = COLORS.green
     else
-        flyButton.Text = "FLY  |  OFF"
+        flyButton.Text = "บิน  |  ปิด"
         flyButton.BackgroundColor3 = COLORS.button
         flyButton.TextColor3 = COLORS.text
     end
@@ -1075,7 +1068,7 @@ local function startFlight()
     if not character or not character.Parent
         or not humanoid or not humanoid.Parent
         or humanoid.Health <= 0 then
-        flyButton.Text = "NO CHARACTER"
+        flyButton.Text = "ไม่พบตัวละคร"
         task.delay(1, updateFlyButton)
         return false
     end
@@ -1091,7 +1084,7 @@ local function startFlight()
     local root = vehicleMode and vehicleState.root or currentRoot
 
     if not root or not root.Parent or root.Anchored then
-        flyButton.Text = vehicleMode and "VEHICLE ROOT UNAVAILABLE" or "NO CHARACTER"
+        flyButton.Text = vehicleMode and "ไม่พบจุดควบคุมรถ" or "ไม่พบตัวละคร"
         task.delay(1.5, updateFlyButton)
         return false
     end
@@ -1099,11 +1092,11 @@ local function startFlight()
     stopFlight()
 
     local attachment = Instance.new("Attachment")
-    attachment.Name = vehicleMode and "ArceusVehicleFlyAttachment" or "ArceusFlyAttachment"
+    attachment.Name = vehicleMode and "SeaMuwwVehicleFlyAttachment" or "SeaMuwwFlyAttachment"
     attachment.Parent = root
 
     local linearVelocity = Instance.new("LinearVelocity")
-    linearVelocity.Name = vehicleMode and "ArceusVehicleFlyVelocity" or "ArceusFlyVelocity"
+    linearVelocity.Name = vehicleMode and "SeaMuwwVehicleFlyVelocity" or "SeaMuwwFlyVelocity"
     linearVelocity.Attachment0 = attachment
     linearVelocity.RelativeTo = Enum.ActuatorRelativeTo.World
     linearVelocity.VelocityConstraintMode = Enum.VelocityConstraintMode.Vector
@@ -1112,7 +1105,7 @@ local function startFlight()
     linearVelocity.Parent = root
 
     local alignOrientation = Instance.new("AlignOrientation")
-    alignOrientation.Name = vehicleMode and "ArceusVehicleFlyOrientation" or "ArceusFlyOrientation"
+    alignOrientation.Name = vehicleMode and "SeaMuwwVehicleFlyOrientation" or "SeaMuwwFlyOrientation"
     alignOrientation.Mode = Enum.OrientationAlignmentMode.OneAttachment
     alignOrientation.Attachment0 = attachment
     alignOrientation.Responsiveness = 20
@@ -1224,7 +1217,7 @@ local friendStatusCache = {}
 local function clearPlayerMarker()
     selectedPlayer = nil
     markerFrame.Visible = false
-    markerInfo.Text = "PLAYER\n-- studs"
+    markerInfo.Text = "ผู้เล่น\n-- สตัด"
 end
 
 local function closeFriendPanel()
@@ -1246,7 +1239,7 @@ selectPlayerForMarker = function(targetPlayer)
 
     selectedPlayer = targetPlayer
     markerFrame.Visible = true
-    markerInfo.Text = targetPlayer.DisplayName .. "\nFinding position..."
+    markerInfo.Text = targetPlayer.DisplayName .. "\nกำลังค้นหาตำแหน่ง..."
     closeFriendPanel()
 end
 
@@ -1330,7 +1323,7 @@ local function createVoiceBillboard(targetPlayer, tracker)
 
     if not tracker.billboard then
         local billboard = Instance.new("BillboardGui")
-        billboard.Name = "ArceusVoiceIndicator"
+        billboard.Name = "SeaMuwwVoiceIndicator"
         billboard.Size = UDim2.fromOffset(70, 25)
         billboard.StudsOffsetWorldSpace = Vector3.new(0, 3.6, 0)
         billboard.AlwaysOnTop = true
@@ -1381,7 +1374,7 @@ local function createVoiceBillboard(targetPlayer, tracker)
         status.Position = UDim2.fromOffset(22, 2)
         status.Size = UDim2.fromOffset(44, 21)
         status.Font = Enum.Font.GothamBold
-        status.Text = "LIVE"
+        status.Text = "กำลังพูด"
         status.TextColor3 = COLORS.button
         status.TextSize = 9
         status.Parent = badge
@@ -1394,10 +1387,10 @@ local function createVoiceBillboard(targetPlayer, tracker)
     tracker.billboard.Adornee = adornee
     if tracker.speaking then
         tracker.billboardBadge.BackgroundColor3 = COLORS.green
-        tracker.billboardStatus.Text = "LIVE"
+        tracker.billboardStatus.Text = "กำลังพูด"
     else
         tracker.billboardBadge.BackgroundColor3 = COLORS.muted
-        tracker.billboardStatus.Text = "MIC ON"
+        tracker.billboardStatus.Text = "เปิดไมค์"
     end
 end
 
@@ -1417,7 +1410,7 @@ local function createVoiceMeter(targetPlayer, tracker, device)
         return
     end
 
-    analyzer.Name = "ArceusVoiceAnalyzer_" .. tostring(targetPlayer.UserId)
+    analyzer.Name = "SeaMuwwVoiceAnalyzer_" .. tostring(targetPlayer.UserId)
     local analyzerParentOk = pcall(function()
         analyzer.Parent = SoundService
     end)
@@ -1429,7 +1422,7 @@ local function createVoiceMeter(targetPlayer, tracker, device)
 
     local wireOk, wire = pcall(function()
         local newWire = Instance.new("Wire")
-        newWire.Name = "ArceusVoiceMeterWire_" .. tostring(targetPlayer.UserId)
+        newWire.Name = "SeaMuwwVoiceMeterWire_" .. tostring(targetPlayer.UserId)
         newWire.SourceInstance = device
         newWire.SourceName = "Output"
         newWire.TargetInstance = analyzer
@@ -1593,7 +1586,7 @@ local function refreshVoiceList()
 
     local micCount = #micUsers
     voiceStatusLabel.Text = string.format(
-        "MIC ON: %d     SPEAKING: %d",
+        "เปิดไมค์: %d     กำลังพูด: %d",
         micCount,
         speakingCount
     )
@@ -1621,19 +1614,19 @@ local function refreshVoiceList()
         empty.Parent = voiceList
 
         if not useAudioApiEnabled then
-            empty.Text = "Voice monitor needs VoiceChatService.UseAudioApi = Enabled"
-            voicePanelHint.Text = "ENABLE AUDIO API IN GAME SETTINGS"
+            empty.Text = "ต้องเปิด VoiceChatService.UseAudioApi = Enabled ในการตั้งค่าเกม"
+            voicePanelHint.Text = "กรุณาเปิด Audio API ในการตั้งค่าเกม"
         elseif not hasAnyVoiceDevice then
-            empty.Text = "No voice-enabled players are exposing AudioDeviceInput"
-            voicePanelHint.Text = "ONLY VOICE-ELIGIBLE PLAYERS APPEAR"
+            empty.Text = "ไม่พบข้อมูลไมโครโฟนจากผู้เล่นที่ใช้เสียงได้"
+            voicePanelHint.Text = "แสดงเฉพาะผู้เล่นที่เกมอนุญาตให้ใช้เสียง"
         else
-            empty.Text = "No players currently have an active mic"
-            voicePanelHint.Text = "LIVE = SPEECH DETECTED  |  MIC ON = QUIET"
+            empty.Text = "ขณะนี้ไม่พบผู้เล่นที่เปิดไมโครโฟน"
+            voicePanelHint.Text = "กำลังพูด = พบเสียง  |  เปิดไมค์ = ยังเงียบ"
         end
         return
     end
 
-    voicePanelHint.Text = "LIVE = SPEECH DETECTED  |  MIC ON = QUIET"
+    voicePanelHint.Text = "กำลังพูด = พบเสียง  |  เปิดไมค์ = ยังเงียบ"
 
     for index, item in ipairs(micUsers) do
         local targetPlayer = item.player
@@ -1654,7 +1647,7 @@ local function refreshVoiceList()
         nameLabel.Size = UDim2.fromOffset(145, 17)
         nameLabel.Font = Enum.Font.GothamBold
         nameLabel.Text = targetPlayer.DisplayName
-            .. (targetPlayer == player and " (YOU)" or "")
+            .. (targetPlayer == player and " (คุณ)" or "")
         nameLabel.TextColor3 = COLORS.text
         nameLabel.TextSize = 9
         nameLabel.TextXAlignment = Enum.TextXAlignment.Left
@@ -1667,8 +1660,8 @@ local function refreshVoiceList()
         detailLabel.Position = UDim2.fromOffset(8, 22)
         detailLabel.Size = UDim2.fromOffset(145, 13)
         detailLabel.Font = Enum.Font.GothamMedium
-        detailLabel.Text = item.speaking and "SPEAKING NOW"
-            or (item.tracker.meterReady and "MIC ON / QUIET" or "MIC ON / SPEECH UNKNOWN")
+        detailLabel.Text = item.speaking and "กำลังพูดอยู่"
+            or (item.tracker.meterReady and "เปิดไมค์ / ยังเงียบ" or "เปิดไมค์ / ตรวจเสียงไม่ได้")
         detailLabel.TextColor3 = item.speaking and COLORS.green or COLORS.muted
         detailLabel.TextSize = 7
         detailLabel.TextXAlignment = Enum.TextXAlignment.Left
@@ -1682,7 +1675,7 @@ local function refreshVoiceList()
         distanceLabel.Size = UDim2.fromOffset(42, 16)
         distanceLabel.Font = Enum.Font.GothamMedium
         distanceLabel.Text = item.distance < math.huge
-            and string.format("%.0f", item.distance) or "--"
+            and string.format("%.0f สตัด", item.distance) or "--"
         distanceLabel.TextColor3 = COLORS.muted
         distanceLabel.TextSize = 7
         distanceLabel.ZIndex = 33
@@ -1696,7 +1689,7 @@ local function refreshVoiceList()
         locateButton.BorderSizePixel = 0
         locateButton.AutoButtonColor = false
         locateButton.Font = Enum.Font.GothamBold
-        locateButton.Text = "LOCATE"
+        locateButton.Text = "ชี้ตำแหน่ง"
         locateButton.TextColor3 = COLORS.cyan
         locateButton.TextSize = 7
         locateButton.ZIndex = 33
@@ -1841,7 +1834,7 @@ local function refreshFriendList()
     end)
 
     friendCountLabel.Text = string.format(
-        "PLAYERS IN THIS SERVER  |  %d FOUND",
+        "ผู้เล่นในเซิร์ฟเวอร์  |  พบ %d คน",
         #candidates
     )
 
@@ -1851,7 +1844,7 @@ local function refreshFriendList()
         empty.Size = UDim2.new(1, -12, 0, 46)
         empty.BackgroundTransparency = 1
         empty.Font = Enum.Font.GothamMedium
-        empty.Text = "No matching players in this server"
+        empty.Text = "ไม่พบผู้เล่นที่ตรงกับคำค้น"
         empty.TextColor3 = COLORS.muted
         empty.TextSize = 9
         empty.ZIndex = 22
@@ -1870,8 +1863,8 @@ local function refreshFriendList()
         row.AutoButtonColor = true
         row.Font = Enum.Font.GothamMedium
         local friendStatus = friendStatusCache[otherPlayer.UserId]
-        local prefix = friendStatus == true and "FRIEND  |  "
-            or (friendStatus == false and "PLAYER  |  " or "")
+        local prefix = friendStatus == true and "เพื่อน  |  "
+            or (friendStatus == false and "ผู้เล่น  |  " or "")
         row.Text = prefix .. string.format("%s   @%s", otherPlayer.DisplayName, otherPlayer.Name)
         row.TextColor3 = friendStatus == true and COLORS.green or COLORS.text
         row.TextSize = 9
@@ -1898,7 +1891,7 @@ local function refreshFriendList()
                 if ok then
                     friendStatusCache[otherPlayer.UserId] = isFriend
                     if row.Parent then
-                        local tag = isFriend and "FRIEND  |  " or "PLAYER  |  "
+                        local tag = isFriend and "เพื่อน  |  " or "ผู้เล่น  |  "
                         row.Text = tag .. string.format(
                             "%s   @%s",
                             otherPlayer.DisplayName,
@@ -1972,7 +1965,7 @@ local arrowRenderConnection = RunService.RenderStepped:Connect(function()
         markerFrame.Visible = true
         markerFrame.Position = UDim2.fromScale(0.5, 0.16)
         markerArrow.Rotation = -90
-        markerInfo.Text = targetPlayer.DisplayName .. "\nWaiting for character..."
+        markerInfo.Text = targetPlayer.DisplayName .. "\nกำลังรอตัวละคร..."
         return
     end
 
@@ -2012,7 +2005,7 @@ local arrowRenderConnection = RunService.RenderStepped:Connect(function()
 
     local distance = (targetRoot.Position - camera.CFrame.Position).Magnitude
     markerInfo.Text = string.format(
-        "%s\n%.0f studs away",
+        "%s\n%.0f สตัด",
         targetPlayer.DisplayName,
         distance
     )
@@ -2452,11 +2445,11 @@ end
 
 local function updateNoclipButton()
     if noclipEnabled then
-        noclipButton.Text = "NOCLIP  |  ON"
+        noclipButton.Text = "ทะลุด้านหน้า  |  เปิด"
         noclipButton.TextColor3 = COLORS.green
-        noclipButton.BackgroundColor3 = COLORS.activePink
+        noclipButton.BackgroundColor3 = COLORS.activeBlue
     else
-        noclipButton.Text = "NOCLIP  |  OFF"
+        noclipButton.Text = "ทะลุด้านหน้า  |  ปิด"
         noclipButton.TextColor3 = COLORS.text
         noclipButton.BackgroundColor3 = COLORS.button
     end
@@ -2735,15 +2728,15 @@ end
 
 local function updateOnWaterButton()
     if onWaterEnabled then
-        onWaterButton.Text = "ON WATER  |  ON"
+        onWaterButton.Text = "ล็อกระดับรถ  |  เปิด"
         onWaterButton.TextColor3 = COLORS.cyan
         onWaterButton.BackgroundColor3 = COLORS.activeBlue
     elseif isOnWaterVehicleReady() then
-        onWaterButton.Text = "ON WATER  |  OFF"
+        onWaterButton.Text = "ล็อกระดับรถ  |  ปิด"
         onWaterButton.TextColor3 = COLORS.text
         onWaterButton.BackgroundColor3 = COLORS.button
     else
-        onWaterButton.Text = "ON WATER  |  CAR ONLY"
+        onWaterButton.Text = "ล็อกระดับรถ  |  ใช้บนรถ"
         onWaterButton.TextColor3 = COLORS.muted
         onWaterButton.BackgroundColor3 = COLORS.disabled
     end
@@ -2802,7 +2795,7 @@ local function updateBoostSliderUI()
     local ratio = boostPercent / MAX_BOOST_PERCENT
     boostFill.Size = UDim2.new(ratio, 0, 1, 0)
     boostKnob.Position = UDim2.new(ratio, 0, 0.5, 0)
-    boostValueLabel.Text = string.format("BOOST  +%d%%", boostPercent)
+    boostValueLabel.Text = string.format("เพิ่มความเร็ว  +%d%%", boostPercent)
 end
 
 local function restoreVehicleProperties()
@@ -3193,7 +3186,7 @@ local function updateVehicleSpeedReadout()
 
     if not seatPart or not seatPart.Parent or not vehicleState.isVehicle
         or not root or not root.Parent then
-        vehicleSpeedStatus.Text = "NOW  -- st/s  |  -- km/h\nMAX  -- st/s  |  -- km/h"
+        vehicleSpeedStatus.Text = "ปัจจุบัน: -- สตัด/วิ | -- กม./ชม.\nสูงสุด: -- สตัด/วิ | -- กม./ชม."
         vehicleSpeedStatus.TextColor3 = COLORS.muted
         return
     end
@@ -3206,7 +3199,7 @@ local function updateVehicleSpeedReadout()
     vehicleState.lastSpeed = actualSpeed
 
     vehicleSpeedStatus.Text = string.format(
-        "NOW  %.1f st/s  |  %.1f km/h\nMAX  %s%.1f st/s  |  %.1f km/h",
+        "ปัจจุบัน: %.1f สตัด/วิ | %.1f กม./ชม.\nสูงสุด: %s%.1f สตัด/วิ | %.1f กม./ชม.",
         actualSpeed,
         actualSpeed * STUDS_PER_SECOND_TO_KMH,
         estimatedMark,
@@ -3224,10 +3217,10 @@ local function updateVehicleStatus()
 
     if not seatPart or not seatPart.Parent then
         if vehicleBoostEnabled then
-            vehicleStatus.Text = "BOOST  |  WAITING"
+            vehicleStatus.Text = "บูสต์  |  กำลังรอรถ"
             vehicleStatus.TextColor3 = COLORS.purple
         else
-            vehicleStatus.Text = "NO VEHICLE"
+            vehicleStatus.Text = "ไม่ได้อยู่บนรถ"
             vehicleStatus.TextColor3 = COLORS.muted
         end
         return
@@ -3236,7 +3229,7 @@ local function updateVehicleStatus()
     local vehicleName = getModelName(seatPart, vehicleState.model)
 
     if not vehicleState.isVehicle then
-        vehicleStatus.Text = "SEAT  |  " .. vehicleName
+        vehicleStatus.Text = "ที่นั่ง  |  " .. vehicleName
         vehicleStatus.TextColor3 = COLORS.red
         return
     end
@@ -3244,32 +3237,32 @@ local function updateVehicleStatus()
     if vehicleBoostEnabled then
         if vehicleState.isDriver then
             vehicleStatus.Text = string.format(
-                "%s  |  DRIVER  |  +%d%%",
+                "%s  |  คนขับ  |  +%d%%",
                 vehicleName,
                 boostPercent
             )
             vehicleStatus.TextColor3 = COLORS.green
         else
             vehicleStatus.Text = string.format(
-                "%s  |  PASSENGER TRY  |  +%d%%",
+                "%s  |  ผู้โดยสาร (ทดลอง)  |  +%d%%",
                 vehicleName,
                 boostPercent
             )
             vehicleStatus.TextColor3 = COLORS.cyan
         end
     else
-        vehicleStatus.Text = vehicleName .. "  |  BOOST OFF"
+        vehicleStatus.Text = vehicleName .. "  |  บูสต์ปิด"
         vehicleStatus.TextColor3 = COLORS.muted
     end
 end
 
 local function updateVehicleButton()
     if vehicleBoostEnabled then
-        vehicleButton.Text = "BOOST  |  ON"
+        vehicleButton.Text = "บูสต์  |  เปิด"
         vehicleButton.TextColor3 = COLORS.green
         vehicleButton.BackgroundColor3 = COLORS.activeGreen
     else
-        vehicleButton.Text = "BOOST  |  OFF"
+        vehicleButton.Text = "บูสต์  |  ปิด"
         vehicleButton.TextColor3 = COLORS.text
         vehicleButton.BackgroundColor3 = COLORS.button
     end
@@ -3597,7 +3590,7 @@ local function setCharacter(character)
     if not currentHumanoid or not currentRoot then
         currentHumanoid = nil
         currentRoot = nil
-        vehicleStatus.Text = "CHARACTER NOT READY"
+        vehicleStatus.Text = "ตัวละครยังไม่พร้อม"
         vehicleStatus.TextColor3 = COLORS.red
         return
     end
