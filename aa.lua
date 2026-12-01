@@ -1,8 +1,14 @@
 --[[
-    SEAMUWW V24 - GLASS UI + DEEP UNDERGROUND STEALTH TRAVEL / ระบบบิน / ยานพาหนะ / เครื่องมือ
-    LocalScript ไฟล์เดียว: GUI SeaMuww พร้อมระบบบิน บูสต์รถ ทะลุด้านหน้า OnWater ค้นหาผู้เล่น และเดินทางใต้ดินลึกแบบต่อเนื่องไปหาเพื่อน พร้อมตรวจสอบไมโครโฟน
+    SEAMUWW V27 - GLASS UI + VEHICLE-ONLY UNDERGROUND TRAVEL / ระบบบิน / ยานพาหนะ / เครื่องมือ
+    LocalScript ไฟล์เดียว: GUI SeaMuww พร้อมระบบบิน บูสต์รถ ทะลุด้านหน้า OnWater ค้นหาผู้เล่น และเดินทางใต้ดินด้วยรถเท่านั้น โดยใช้ความเร็วรถจริง ไม่มีเอฟเฟกต์ และไม่ล็อกสถานะ Humanoid พร้อมตรวจสอบไมโครโฟน
 
     Install in StarterPlayer > StarterPlayerScripts.
+
+    Underground Vehicle Travel:
+      - Only available while seated in a detected vehicle that is moving.
+      - Moves the complete vehicle model below the map, then emerges near the selected player.
+      - Uses the vehicle's measured horizontal speed for descent, travel and ascent.
+      - No world VFX and no Humanoid movement/state changes; restores saved collisions on exit.
 
     Fly:
       W/A/S/D = horizontal movement relative to camera
@@ -39,6 +45,8 @@
       games the detection and percentage UI still work, but the server may
       reject or correct the local boost.
 ]]
+
+local STATE = {}
 
 local Players = game:GetService("Players")
 local UserInputService = game:GetService("UserInputService")
@@ -783,19 +791,18 @@ local voiceMonitorButton = makeButton(
 )
 voiceMonitorButton.TextSize = 10
 
-local voicePanel
-local voiceStatusLabel
-local voiceList
-local voicePanelHint
-local voiceTrackers = {}
-local voiceRows = {}
-local voiceMonitorEnabled = false
-local voiceMonitorConnection
-local voiceRefreshAccumulator = 0
-local startVoiceMonitor
-local stopVoiceMonitor
-local selectPlayerForMarker
-
+STATE.voicePanel = nil
+STATE.voiceStatusLabel = nil
+STATE.voiceList = nil
+STATE.voicePanelHint = nil
+STATE.voiceTrackers = {}
+STATE.voiceRows = {}
+STATE.voiceMonitorEnabled = false
+STATE.voiceMonitorConnection = nil
+STATE.voiceRefreshAccumulator = 0
+STATE.startVoiceMonitor = nil
+STATE.stopVoiceMonitor = nil
+STATE.selectPlayerForMarker = nil
 local hint = Instance.new("TextLabel")
 hint.Name = "Hint"
 hint.BackgroundColor3 = COLORS.panelInner
@@ -956,24 +963,24 @@ friendPanelHint.ZIndex = 21
 friendPanelHint.Parent = friendPanel
 
 -- Voice monitor popup.
-voicePanel = Instance.new("Frame")
-voicePanel.Name = "VoiceMonitorPanel"
-voicePanel.Position = UDim2.fromOffset(14, 62)
-voicePanel.Size = UDim2.fromOffset(312, 440)
-voicePanel.BackgroundColor3 = COLORS.panelTop
-voicePanel.BackgroundTransparency = 0.24
-voicePanel.BorderSizePixel = 0
-voicePanel.Visible = false
-voicePanel.ZIndex = 30
-voicePanel.ClipsDescendants = true
-voicePanel.Parent = frame
-addCorner(voicePanel, 13)
-addStroke(voicePanel, COLORS.purple, 0.18)
+STATE.voicePanel = Instance.new("Frame")
+STATE.voicePanel.Name = "VoiceMonitorPanel"
+STATE.voicePanel.Position = UDim2.fromOffset(14, 62)
+STATE.voicePanel.Size = UDim2.fromOffset(312, 440)
+STATE.voicePanel.BackgroundColor3 = COLORS.panelTop
+STATE.voicePanel.BackgroundTransparency = 0.24
+STATE.voicePanel.BorderSizePixel = 0
+STATE.voicePanel.Visible = false
+STATE.voicePanel.ZIndex = 30
+STATE.voicePanel.ClipsDescendants = true
+STATE.voicePanel.Parent = frame
+addCorner(STATE.voicePanel, 13)
+addStroke(STATE.voicePanel, COLORS.purple, 0.18)
 do
     local gradient = Instance.new("UIGradient")
     gradient.Color = ColorSequence.new(COLORS.panelTop, COLORS.panelInner)
     gradient.Rotation = 35
-    gradient.Parent = voicePanel
+    gradient.Parent = STATE.voicePanel
 end
 
 local voiceHeader = Instance.new("TextLabel")
@@ -987,7 +994,7 @@ voiceHeader.TextColor3 = COLORS.text
 voiceHeader.TextSize = 14
 voiceHeader.TextXAlignment = Enum.TextXAlignment.Left
 voiceHeader.ZIndex = 31
-voiceHeader.Parent = voicePanel
+voiceHeader.Parent = STATE.voicePanel
 
 local voiceCloseButton = Instance.new("TextButton")
 voiceCloseButton.Name = "Close"
@@ -1001,62 +1008,62 @@ voiceCloseButton.Text = "×"
 voiceCloseButton.TextColor3 = COLORS.text
 voiceCloseButton.TextSize = 20
 voiceCloseButton.ZIndex = 32
-voiceCloseButton.Parent = voicePanel
+voiceCloseButton.Parent = STATE.voicePanel
 addCorner(voiceCloseButton, 8)
 addStroke(voiceCloseButton, COLORS.blue, 0.55)
 
-voiceStatusLabel = Instance.new("TextLabel")
-voiceStatusLabel.Name = "VoiceStatus"
-voiceStatusLabel.BackgroundTransparency = 1
-voiceStatusLabel.Position = UDim2.fromOffset(12, 43)
-voiceStatusLabel.Size = UDim2.fromOffset(288, 17)
-voiceStatusLabel.Font = Enum.Font.GothamMedium
-voiceStatusLabel.Text = "กำลังตรวจสอบ..."
-voiceStatusLabel.TextColor3 = COLORS.cyan
-voiceStatusLabel.TextSize = 9
-voiceStatusLabel.TextXAlignment = Enum.TextXAlignment.Left
-voiceStatusLabel.ZIndex = 31
-voiceStatusLabel.Parent = voicePanel
+STATE.voiceStatusLabel = Instance.new("TextLabel")
+STATE.voiceStatusLabel.Name = "VoiceStatus"
+STATE.voiceStatusLabel.BackgroundTransparency = 1
+STATE.voiceStatusLabel.Position = UDim2.fromOffset(12, 43)
+STATE.voiceStatusLabel.Size = UDim2.fromOffset(288, 17)
+STATE.voiceStatusLabel.Font = Enum.Font.GothamMedium
+STATE.voiceStatusLabel.Text = "กำลังตรวจสอบ..."
+STATE.voiceStatusLabel.TextColor3 = COLORS.cyan
+STATE.voiceStatusLabel.TextSize = 9
+STATE.voiceStatusLabel.TextXAlignment = Enum.TextXAlignment.Left
+STATE.voiceStatusLabel.ZIndex = 31
+STATE.voiceStatusLabel.Parent = STATE.voicePanel
 
-voiceList = Instance.new("ScrollingFrame")
-voiceList.Name = "VoicePlayerList"
-voiceList.Position = UDim2.fromOffset(10, 68)
-voiceList.Size = UDim2.fromOffset(292, 326)
-voiceList.BackgroundColor3 = COLORS.panelInner
-voiceList.BackgroundTransparency = 0.34
-voiceList.BorderSizePixel = 0
-voiceList.ScrollBarThickness = 4
-voiceList.ScrollBarImageColor3 = COLORS.purple
-voiceList.CanvasSize = UDim2.new()
-voiceList.AutomaticCanvasSize = Enum.AutomaticSize.Y
-voiceList.ZIndex = 31
-voiceList.Parent = voicePanel
-addCorner(voiceList, 9)
+STATE.voiceList = Instance.new("ScrollingFrame")
+STATE.voiceList.Name = "VoicePlayerList"
+STATE.voiceList.Position = UDim2.fromOffset(10, 68)
+STATE.voiceList.Size = UDim2.fromOffset(292, 326)
+STATE.voiceList.BackgroundColor3 = COLORS.panelInner
+STATE.voiceList.BackgroundTransparency = 0.34
+STATE.voiceList.BorderSizePixel = 0
+STATE.voiceList.ScrollBarThickness = 4
+STATE.voiceList.ScrollBarImageColor3 = COLORS.purple
+STATE.voiceList.CanvasSize = UDim2.new()
+STATE.voiceList.AutomaticCanvasSize = Enum.AutomaticSize.Y
+STATE.voiceList.ZIndex = 31
+STATE.voiceList.Parent = STATE.voicePanel
+addCorner(STATE.voiceList, 9)
 
 local voiceListLayout = Instance.new("UIListLayout")
 voiceListLayout.Padding = UDim.new(0, 5)
 voiceListLayout.SortOrder = Enum.SortOrder.LayoutOrder
-voiceListLayout.Parent = voiceList
+voiceListLayout.Parent = STATE.voiceList
 do
     local padding = Instance.new("UIPadding")
     padding.PaddingTop = UDim.new(0, 5)
     padding.PaddingBottom = UDim.new(0, 5)
     padding.PaddingLeft = UDim.new(0, 5)
     padding.PaddingRight = UDim.new(0, 5)
-    padding.Parent = voiceList
+    padding.Parent = STATE.voiceList
 end
 
-voicePanelHint = Instance.new("TextLabel")
-voicePanelHint.BackgroundTransparency = 1
-voicePanelHint.Position = UDim2.fromOffset(12, 402)
-voicePanelHint.Size = UDim2.fromOffset(288, 22)
-voicePanelHint.Font = Enum.Font.GothamMedium
-voicePanelHint.Text = "พูด = พบเสียง  •  ไมค์ = เปิดอยู่"
-voicePanelHint.TextColor3 = COLORS.muted
-voicePanelHint.TextSize = 8
-voicePanelHint.TextWrapped = true
-voicePanelHint.ZIndex = 31
-voicePanelHint.Parent = voicePanel
+STATE.voicePanelHint = Instance.new("TextLabel")
+STATE.voicePanelHint.BackgroundTransparency = 1
+STATE.voicePanelHint.Position = UDim2.fromOffset(12, 402)
+STATE.voicePanelHint.Size = UDim2.fromOffset(288, 22)
+STATE.voicePanelHint.Font = Enum.Font.GothamMedium
+STATE.voicePanelHint.Text = "พูด = พบเสียง  •  ไมค์ = เปิดอยู่"
+STATE.voicePanelHint.TextColor3 = COLORS.muted
+STATE.voicePanelHint.TextSize = 8
+STATE.voicePanelHint.TextWrapped = true
+STATE.voicePanelHint.ZIndex = 31
+STATE.voicePanelHint.Parent = STATE.voicePanel
 
 -- Direction marker shown over the game view.
 local markerFrame = Instance.new("Frame")
@@ -1197,47 +1204,46 @@ local function attachPopupMotion(panel)
 end
 
 attachPopupMotion(friendPanel)
-attachPopupMotion(voicePanel)
+attachPopupMotion(STATE.voicePanel)
 
 --// COLLAPSE / EXPAND --------------------------------------------------------
-local expanded = true
-local expandedSize = UDim2.fromOffset(340, 526)
-local collapsedSize = UDim2.fromOffset(340, 54)
-local collapseTween
-
+STATE.expanded = true
+STATE.expandedSize = UDim2.fromOffset(340, 526)
+STATE.collapsedSize = UDim2.fromOffset(340, 54)
+STATE.collapseTween = nil
 collapseButton.Activated:Connect(function()
-    expanded = not expanded
+    STATE.expanded = not STATE.expanded
 
-    if collapseTween then
-        collapseTween:Cancel()
+    if STATE.collapseTween then
+        STATE.collapseTween:Cancel()
     end
 
-    if expanded then
+    if STATE.expanded then
         body.Visible = true
         friendPanel.Visible = false
-        voicePanel.Visible = false
-        if stopVoiceMonitor then stopVoiceMonitor() end
+        STATE.voicePanel.Visible = false
+        if STATE.stopVoiceMonitor then STATE.stopVoiceMonitor() end
         collapseButton.Text = "−"
-        collapseTween = TweenService:Create(
+        STATE.collapseTween = TweenService:Create(
             frame,
             TweenInfo.new(0.22, Enum.EasingStyle.Quart, Enum.EasingDirection.Out),
-            {Size = expandedSize}
+            {Size = STATE.expandedSize}
         )
-        collapseTween:Play()
+        STATE.collapseTween:Play()
     else
         friendPanel.Visible = false
-        voicePanel.Visible = false
-        if stopVoiceMonitor then stopVoiceMonitor() end
+        STATE.voicePanel.Visible = false
+        if STATE.stopVoiceMonitor then STATE.stopVoiceMonitor() end
         body.Visible = false
         collapseButton.Text = "+"
-        collapseTween = TweenService:Create(
+        STATE.collapseTween = TweenService:Create(
             frame,
             TweenInfo.new(0.22, Enum.EasingStyle.Quart, Enum.EasingDirection.Out),
-            {Size = collapsedSize}
+            {Size = STATE.collapsedSize}
         )
-        collapseTween:Play()
-        collapseTween.Completed:Once(function()
-            if not expanded and body.Parent then
+        STATE.collapseTween:Play()
+        STATE.collapseTween.Completed:Once(function()
+            if not STATE.expanded and body.Parent then
                 body.Visible = false
             end
         end)
@@ -1245,21 +1251,21 @@ collapseButton.Activated:Connect(function()
 end)
 
 --// DRAG WINDOW --------------------------------------------------------------
-local dragging = false
-local dragInput = nil
-local dragStart = nil
+STATE.dragging = false
+STATE.dragInput = nil
+STATE.dragStart = nil
 local startPosition = nil
 
 topBar.InputBegan:Connect(function(input)
     if input.UserInputType == Enum.UserInputType.MouseButton1
         or input.UserInputType == Enum.UserInputType.Touch then
-        dragging = true
-        dragStart = input.Position
+        STATE.dragging = true
+        STATE.dragStart = input.Position
         startPosition = frame.Position
 
         input.Changed:Connect(function()
             if input.UserInputState == Enum.UserInputState.End then
-                dragging = false
+                STATE.dragging = false
             end
         end)
     end
@@ -1268,13 +1274,13 @@ end)
 topBar.InputChanged:Connect(function(input)
     if input.UserInputType == Enum.UserInputType.MouseMovement
         or input.UserInputType == Enum.UserInputType.Touch then
-        dragInput = input
+        STATE.dragInput = input
     end
 end)
 
-local dragConnection = UserInputService.InputChanged:Connect(function(input)
-    if dragging and dragInput and input == dragInput and dragStart and startPosition then
-        local delta = input.Position - dragStart
+STATE.dragConnection = UserInputService.InputChanged:Connect(function(input)
+    if STATE.dragging and STATE.dragInput and input == STATE.dragInput and STATE.dragStart and startPosition then
+        local delta = input.Position - STATE.dragStart
         frame.Position = UDim2.new(
             startPosition.X.Scale,
             startPosition.X.Offset + delta.X,
@@ -1287,18 +1293,18 @@ end)
 --// FLIGHT CONTROLLER --------------------------------------------------------
 local MIN_SPEED_LEVEL = 1
 local MAX_SPEED_LEVEL = 10
-local speedLevel = 1
+STATE.speedLevel = 1
 
-local currentCharacter = nil
-local currentHumanoid = nil
-local currentRoot = nil
-local onWaterEnabled = false
+STATE.currentCharacter = nil
+STATE.currentHumanoid = nil
+STATE.currentRoot = nil
+STATE.onWaterEnabled = false
 local vehicleState
-local diedConnection = nil
-local seatedConnection = nil
-local keyState = {}
-local guiAscendHeld = false
-local guiDescendHeld = false
+STATE.diedConnection = nil
+STATE.seatedConnection = nil
+STATE.keyState = {}
+STATE.guiAscendHeld = false
+STATE.guiDescendHeld = false
 
 local flight = {
     active = false,
@@ -1324,38 +1330,38 @@ end
 
 upButton.InputBegan:Connect(function(input)
     if isPressInput(input) then
-        guiAscendHeld = true
+        STATE.guiAscendHeld = true
         upButton.BackgroundColor3 = COLORS.panelTop
     end
 end)
 
 upButton.InputEnded:Connect(function(input)
     if isPressInput(input) then
-        guiAscendHeld = false
+        STATE.guiAscendHeld = false
         upButton.BackgroundColor3 = COLORS.button
     end
 end)
 
 downButton.InputBegan:Connect(function(input)
     if isPressInput(input) then
-        guiDescendHeld = true
+        STATE.guiDescendHeld = true
         downButton.BackgroundColor3 = COLORS.panelTop
     end
 end)
 
 downButton.InputEnded:Connect(function(input)
     if isPressInput(input) then
-        guiDescendHeld = false
+        STATE.guiDescendHeld = false
         downButton.BackgroundColor3 = COLORS.button
     end
 end)
 
 local function getFlightSpeed()
-    return 16 + ((speedLevel - 1) * 8)
+    return 16 + ((STATE.speedLevel - 1) * 8)
 end
 
 local function updateSpeedLabel()
-    speedLabel.Text = tostring(speedLevel)
+    speedLabel.Text = tostring(STATE.speedLevel)
 end
 
 local function updateFlyButton()
@@ -1371,9 +1377,9 @@ local function updateFlyButton()
 end
 
 local function clearKeyState()
-    table.clear(keyState)
-    guiAscendHeld = false
-    guiDescendHeld = false
+    table.clear(STATE.keyState)
+    STATE.guiAscendHeld = false
+    STATE.guiDescendHeld = false
 end
 
 local function stopFlight()
@@ -1448,7 +1454,7 @@ local function getMovementDirection(camera)
     local flatLook = Vector3.new(lookVector.X, 0, lookVector.Z)
 
     if flatLook.Magnitude < 0.001 then
-        local rootLook = currentRoot and currentRoot.CFrame.LookVector
+        local rootLook = STATE.currentRoot and STATE.currentRoot.CFrame.LookVector
             or Vector3.new(0, 0, -1)
         flatLook = Vector3.new(rootLook.X, 0, rootLook.Z)
     end
@@ -1468,22 +1474,22 @@ local function getMovementDirection(camera)
         flatRight = flatRight.Unit
     end
 
-    if keyState[Enum.KeyCode.W] then
+    if STATE.keyState[Enum.KeyCode.W] then
         direction += flatLook
     end
-    if keyState[Enum.KeyCode.S] then
+    if STATE.keyState[Enum.KeyCode.S] then
         direction -= flatLook
     end
-    if keyState[Enum.KeyCode.D] then
+    if STATE.keyState[Enum.KeyCode.D] then
         direction += flatRight
     end
-    if keyState[Enum.KeyCode.A] then
+    if STATE.keyState[Enum.KeyCode.A] then
         direction -= flatRight
     end
-    if keyState[Enum.KeyCode.Space] or guiAscendHeld then
+    if STATE.keyState[Enum.KeyCode.Space] or STATE.guiAscendHeld then
         direction += Vector3.yAxis
     end
-    if keyState[Enum.KeyCode.LeftControl] or guiDescendHeld then
+    if STATE.keyState[Enum.KeyCode.LeftControl] or STATE.guiDescendHeld then
         direction -= Vector3.yAxis
     end
 
@@ -1499,8 +1505,8 @@ local function startFlight()
         return true
     end
 
-    local character = currentCharacter
-    local humanoid = currentHumanoid
+    local character = STATE.currentCharacter
+    local humanoid = STATE.currentHumanoid
 
     if not character or not character.Parent
         or not humanoid or not humanoid.Parent
@@ -1518,7 +1524,7 @@ local function startFlight()
         and vehicleState.root ~= nil
         and vehicleState.root.Parent ~= nil
 
-    local root = vehicleMode and vehicleState.root or currentRoot
+    local root = vehicleMode and vehicleState.root or STATE.currentRoot
 
     if not root or not root.Parent or root.Anchored then
         flyButton.Text = vehicleMode and "ไม่พบจุดควบคุมรถ" or "ไม่พบตัวละคร"
@@ -1608,7 +1614,7 @@ local function startFlight()
             direction = direction.Unit
         end
 
-        if onWaterEnabled then
+        if STATE.onWaterEnabled then
             direction = Vector3.new(direction.X, 0, direction.Z)
             if direction.Magnitude > 1 then
                 direction = direction.Unit
@@ -1647,13 +1653,13 @@ local function toggleFlight()
 end
 
 --// PLAYER FINDER -----------------------------------------------------------
-local selectedPlayer = nil
-local friendRows = {}
-local friendStatusCache = {}
-local friendPanelMode = "marker"
+STATE.selectedPlayer = nil
+STATE.friendRows = {}
+STATE.friendStatusCache = {}
+STATE.friendPanelMode = "marker"
 
 local function clearPlayerMarker()
-    selectedPlayer = nil
+    STATE.selectedPlayer = nil
     markerFrame.Visible = false
     markerInfo.Text = "ผู้เล่น\n-- สตัด"
 end
@@ -1663,25 +1669,25 @@ local function closeFriendPanel()
     body.Visible = true
 end
 
-selectPlayerForMarker = function(targetPlayer)
+STATE.selectPlayerForMarker = function(targetPlayer)
     if not targetPlayer or targetPlayer == player or targetPlayer.Parent ~= Players then
         return
     end
 
-    if voicePanel then
-        voicePanel.Visible = false
+    if STATE.voicePanel then
+        STATE.voicePanel.Visible = false
     end
-    if stopVoiceMonitor then
-        stopVoiceMonitor()
+    if STATE.stopVoiceMonitor then
+        STATE.stopVoiceMonitor()
     end
 
-    selectedPlayer = targetPlayer
+    STATE.selectedPlayer = targetPlayer
     markerFrame.Visible = true
     markerInfo.Text = targetPlayer.DisplayName .. "\nกำลังค้นหาตำแหน่ง..."
     closeFriendPanel()
 end
 
-local teleportInProgress = false
+STATE.teleportInProgress = false
 
 local function findTeleportGroundY(position, ignoreList, fallbackY)
     local params = RaycastParams.new()
@@ -1700,47 +1706,125 @@ local function findTeleportGroundY(position, ignoreList, fallbackY)
     return fallbackY
 end
 
-local function makeTeleportFacingCFrame(position, direction)
+local function makeTeleportFacingCFrame(position, direction, fallbackCFrame)
     local flatDirection = Vector3.new(direction.X, 0, direction.Z)
     if flatDirection.Magnitude < 0.001 then
-        flatDirection = Vector3.new(0, 0, -1)
-    else
-        flatDirection = flatDirection.Unit
+        if fallbackCFrame then
+            flatDirection = Vector3.new(
+                fallbackCFrame.LookVector.X,
+                0,
+                fallbackCFrame.LookVector.Z
+            )
+        end
+        if flatDirection.Magnitude < 0.001 then
+            flatDirection = Vector3.new(0, 0, -1)
+        end
     end
-    return CFrame.lookAt(position, position + flatDirection, Vector3.yAxis)
+    return CFrame.lookAt(position, position + flatDirection.Unit, Vector3.yAxis)
 end
 
-local function createTeleportRipple(position, color)
-    local ring = Instance.new("Part")
-    ring.Name = "SeaMuwwTeleportRipple"
-    ring.Shape = Enum.PartType.Cylinder
-    ring.Anchored = true
-    ring.CanCollide = false
-    ring.CanTouch = false
-    pcall(function()
-        ring.CanQuery = false
-    end)
-    ring.Material = Enum.Material.Neon
-    ring.Color = color
-    ring.Transparency = 0.24
-    ring.Size = Vector3.new(0.12, 3.2, 3.2)
-    ring.CFrame = CFrame.new(position) * CFrame.Angles(0, 0, math.rad(90))
-    ring.Parent = workspace
+local function getTeleportVehicleContext(humanoid)
+    local seatPart = humanoid and humanoid.SeatPart
+    if not seatPart or not seatPart.Parent then
+        return nil, "ต้องนั่งอยู่ในรถก่อน"
+    end
 
-    local rippleTween = TweenService:Create(
-        ring,
-        TweenInfo.new(0.72, Enum.EasingStyle.Quart, Enum.EasingDirection.Out),
-        {
-            Size = Vector3.new(0.12, 10, 10),
-            Transparency = 1,
-        }
-    )
-    rippleTween:Play()
-    task.delay(0.85, function()
-        if ring and ring.Parent then
-            ring:Destroy()
+    local detectedVehicle = vehicleState
+        and vehicleState.seatPart == seatPart
+        and vehicleState.isVehicle == true
+    if not detectedVehicle and not seatPart:IsA("VehicleSeat") then
+        return nil, "ไม่พบรถที่รองรับระบบนี้"
+    end
+
+    local vehicleRoot = seatPart.AssemblyRootPart
+    if not vehicleRoot or not vehicleRoot.Parent then
+        vehicleRoot = vehicleState and vehicleState.root or nil
+    end
+    if not vehicleRoot or not vehicleRoot.Parent then
+        return nil, "ไม่พบแกนหลักของรถ"
+    end
+    if vehicleRoot.Anchored then
+        return nil, "รถถูกยึดตำแหน่งอยู่"
+    end
+
+    -- Find the nearest model that contains both the occupied seat and the
+    -- actual assembly root, so PivotTo moves the complete vehicle together.
+    local vehicleModel = nil
+    local ancestor = seatPart.Parent
+    while ancestor do
+        if ancestor:IsA("Model") and vehicleRoot:IsDescendantOf(ancestor) then
+            vehicleModel = ancestor
+            break
         end
+        ancestor = ancestor.Parent
+    end
+    if not vehicleModel then
+        local fallbackModel = vehicleState and vehicleState.model or nil
+        if fallbackModel and fallbackModel.Parent
+            and vehicleRoot:IsDescendantOf(fallbackModel)
+            and seatPart:IsDescendantOf(fallbackModel) then
+            vehicleModel = fallbackModel
+        else
+            return nil, "ไม่พบโมเดลรถที่ครอบคลุมที่นั่งและตัวรถ"
+        end
+    end
+
+    return {
+        seatPart = seatPart,
+        root = vehicleRoot,
+        model = vehicleModel,
+    }
+end
+
+local function getVehicleVerticalBounds(vehicleModel, vehicleRoot)
+    local parts = {}
+    local seen = {}
+    local function addPart(part)
+        if part and part:IsA("BasePart") and not seen[part] then
+            seen[part] = true
+            table.insert(parts, part)
+        end
+    end
+
+    if vehicleModel and vehicleModel.Parent then
+        for _, descendant in ipairs(vehicleModel:GetDescendants()) do
+            addPart(descendant)
+        end
+    end
+    addPart(vehicleRoot)
+
+    local ok, connected = pcall(function()
+        return vehicleRoot:GetConnectedParts(true)
     end)
+    if ok and connected then
+        for _, part in ipairs(connected) do
+            local localCharacter = player.Character
+            if not localCharacter or not part:IsDescendantOf(localCharacter) then
+                addPart(part)
+            end
+        end
+    end
+
+    local minY = math.huge
+    local maxY = -math.huge
+    for _, part in ipairs(parts) do
+        local cf = part.CFrame
+        local size = part.Size
+        local halfHeight =
+            math.abs(cf.RightVector.Y) * size.X * 0.5
+            + math.abs(cf.UpVector.Y) * size.Y * 0.5
+            + math.abs(cf.LookVector.Y) * size.Z * 0.5
+        minY = math.min(minY, part.Position.Y - halfHeight)
+        maxY = math.max(maxY, part.Position.Y + halfHeight)
+    end
+
+    if minY == math.huge then
+        local halfHeight = vehicleRoot.Size.Y * 0.5
+        minY = vehicleRoot.Position.Y - halfHeight
+        maxY = vehicleRoot.Position.Y + halfHeight
+    end
+
+    return minY, maxY, parts
 end
 
 local function teleportToPlayer(targetPlayer)
@@ -1750,12 +1834,46 @@ local function teleportToPlayer(targetPlayer)
         return false
     end
 
-    if teleportInProgress then
+    if STATE.teleportInProgress then
         return showTeleportError("กำลังเดินทางอยู่ รอสักครู่")
     end
-
     if not targetPlayer or targetPlayer == player or targetPlayer.Parent ~= Players then
         return showTeleportError("ไม่พบผู้เล่นที่เลือก")
+    end
+
+    local character = player.Character
+    local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+    local characterRoot = character and (
+        character:FindFirstChild("HumanoidRootPart")
+        or character.PrimaryPart
+    )
+    if not character or not humanoid or humanoid.Health <= 0
+        or not characterRoot or not characterRoot:IsA("BasePart") then
+        return showTeleportError("ตัวละครของคุณยังไม่พร้อม")
+    end
+
+    -- This feature is intentionally vehicle-only. Never move the character
+    -- independently from the car or alter Humanoid movement/physics states.
+    local vehicle, vehicleError = getTeleportVehicleContext(humanoid)
+    if not vehicle then
+        return showTeleportError(vehicleError or "ต้องนั่งอยู่ในรถก่อน")
+    end
+    if STATE.onWaterEnabled then
+        return showTeleportError("ปิด OnWater ก่อนเริ่มเดินทาง")
+    end
+
+    local vehicleRoot = vehicle.root
+    local vehicleModel = vehicle.model
+    local seatPart = vehicle.seatPart
+    if vehicleRoot == characterRoot then
+        return showTeleportError("ไม่สามารถใช้ตัวละครเป็นแกนหลักของรถได้")
+    end
+
+    local initialVelocity = vehicleRoot.AssemblyLinearVelocity
+    local horizontalVelocity = Vector3.new(initialVelocity.X, 0, initialVelocity.Z)
+    local travelSpeed = horizontalVelocity.Magnitude
+    if travelSpeed < 1 then
+        return showTeleportError("ขับรถให้เคลื่อนที่ก่อน เพื่อใช้ความเร็วจริงของรถ")
     end
 
     local targetCharacter = targetPlayer.Character
@@ -1769,62 +1887,64 @@ local function teleportToPlayer(targetPlayer)
         return showTeleportError("ผู้เล่นยังไม่มีตัวละคร")
     end
 
-    local character = player.Character
-    local humanoid = character and character:FindFirstChildOfClass("Humanoid")
-    local root = character and (
-        character:FindFirstChild("HumanoidRootPart")
-        or character.PrimaryPart
-    )
+    local boundsOk, vehicleBottomY, vehicleTopY, vehicleParts = pcall(function()
+        return getVehicleVerticalBounds(vehicleModel, vehicleRoot)
+    end)
+    if not boundsOk or type(vehicleBottomY) ~= "number"
+        or type(vehicleTopY) ~= "number" or type(vehicleParts) ~= "table" then
+        return showTeleportError("อ่านขนาดรถไม่สำเร็จ ลองลงจากรถแล้วขึ้นใหม่")
+    end
 
-    if not character or not humanoid or not root or not root:IsA("BasePart") then
-        return showTeleportError("ตัวละครของคุณยังไม่พร้อม")
-    end
-    if humanoid.Health <= 0 then
-        return showTeleportError("รอเกิดใหม่ก่อนเริ่มเดินทาง")
-    end
-    if humanoid.SeatPart then
-        return showTeleportError("ลงจากรถก่อนเริ่มเดินทาง")
-    end
-    if root.Anchored then
-        return showTeleportError("ตัวละครถูกล็อกตำแหน่งอยู่")
+    local pivotOk, rootInPivot = pcall(function()
+        return vehicleModel:GetPivot():ToObjectSpace(vehicleRoot.CFrame)
+    end)
+    if not pivotOk or typeof(rootInPivot) ~= "CFrame" then
+        return showTeleportError("อ่านตำแหน่งหลักของรถไม่สำเร็จ")
     end
 
     if flight.active then
         stopFlight()
     end
 
-    teleportInProgress = true
-    friendPanelHint.Text = "กำลังเตรียมตัว..."
-    friendPanelHint.TextColor3 = COLORS.cyan
-
-    local originalPlatformStand = humanoid.PlatformStand
-    local originalAutoRotate = humanoid.AutoRotate
-    local originalWalkSpeed = humanoid.WalkSpeed
-    local originalJumpPower = humanoid.JumpPower
-    local originalJumpHeight = humanoid.JumpHeight
-    local originalCollisions = {}
     local activeTween = nil
-    local heightOffset = math.clamp(humanoid.HipHeight + (root.Size.Y * 0.5), 2.5, 5)
-    -- Travel as deep as the place's fall-destroy boundary safely allows.
-    -- Keep the root at least 64 studs above FallenPartsDestroyHeight to leave
-    -- generous room for the full character rig and small terrain/network shifts.
-    local UNDERGROUND_SAFETY_MARGIN = 64
-    local MIN_UNDERGROUND_DEPTH = 12
-    local function getUndergroundDepth(surfaceY)
-        local ok, destroyHeight = pcall(function()
-            return workspace.FallenPartsDestroyHeight
-        end)
-        if not ok or type(destroyHeight) ~= "number" then
-            return nil
-        end
+    local originalCollisions = {}
+    local lastKnownGroundY = nil
+    local completedSuccessfully = false
+    local safetyMargin = 64
+    local minUndergroundClearance = 16
+    local rootToBottomOffset = 0
+    local vehicleHeight = 0
+    local undergroundRootY = nil
+    local landingOffset = 14
 
-        local safeDepth = surfaceY - destroyHeight - UNDERGROUND_SAFETY_MARGIN
-        if safeDepth < MIN_UNDERGROUND_DEPTH then
-            return nil
+    rootToBottomOffset = vehicleRoot.Position.Y - vehicleBottomY
+    vehicleHeight = math.max(1, vehicleTopY - vehicleBottomY)
+    safetyMargin = math.max(64, vehicleHeight + 24)
+    minUndergroundClearance = math.max(16, vehicleHeight + 8)
+
+    local vehicleAssemblyRoots = {}
+    local vehicleAssemblySeen = {}
+    for _, part in ipairs(vehicleParts) do
+        local assemblyRoot = part.AssemblyRootPart or part
+        if assemblyRoot and not vehicleAssemblySeen[assemblyRoot] then
+            vehicleAssemblySeen[assemblyRoot] = true
+            table.insert(vehicleAssemblyRoots, assemblyRoot)
         end
-        return safeDepth
     end
-    local lastKnownGroundY = root.Position.Y - heightOffset
+
+    local boundingBoxSize = vehicleRoot.Size
+    local modelBoundsOk, modelBoundsSize = pcall(function()
+        local _, size = vehicleModel:GetBoundingBox()
+        return size
+    end)
+    if modelBoundsOk and typeof(modelBoundsSize) == "Vector3" then
+        boundingBoxSize = modelBoundsSize
+    end
+    landingOffset = math.max(14, boundingBoxSize.Z * 0.5 + 8)
+
+    STATE.teleportInProgress = true
+    friendPanelHint.Text = "กำลังเดินทางด้วยรถ..."
+    friendPanelHint.TextColor3 = COLORS.cyan
 
     local function transitIsValid()
         return player.Parent == Players
@@ -1834,35 +1954,108 @@ local function teleportToPlayer(targetPlayer)
             and character.Parent ~= nil
             and humanoid.Parent ~= nil
             and humanoid.Health > 0
-            and root.Parent ~= nil
+            and humanoid.SeatPart == seatPart
+            and seatPart.Parent ~= nil
+            and vehicleRoot.Parent ~= nil
+            and vehicleModel.Parent ~= nil
             and targetCharacter.Parent ~= nil
             and targetHumanoid.Parent ~= nil
             and targetHumanoid.Health > 0
             and targetRoot.Parent ~= nil
     end
 
-    local function moveRootTo(destinationCFrame, duration, easingStyle, easingDirection)
-        if not transitIsValid() then
+    local function getSafeUndergroundRootY(surfaceY)
+        local ok, destroyHeight = pcall(function()
+            return workspace.FallenPartsDestroyHeight
+        end)
+        if not ok or type(destroyHeight) ~= "number" then
+            return nil
+        end
+
+        -- Keep the lowest point of the whole vehicle above the game's
+        -- fall-destroy boundary, not merely the assembly root.
+        local safeRootY = destroyHeight + safetyMargin + rootToBottomOffset
+        if surfaceY - safeRootY < minUndergroundClearance then
+            return nil
+        end
+        return safeRootY
+    end
+
+    local function moveVehicleTo(destinationRootCFrame, duration, requireVehicleSeat)
+        if not vehicleModel or not vehicleModel.Parent
+            or not vehicleRoot or not vehicleRoot.Parent then
+            return false
+        end
+        if requireVehicleSeat and not transitIsValid() then
             return false
         end
 
-        local completed = false
-        local ok = pcall(function()
-            local tween = TweenService:Create(
-                root,
-                TweenInfo.new(duration, easingStyle, easingDirection),
+        local startRootCFrame = vehicleRoot.CFrame
+        local startedAt = os.clock()
+        local moveDuration = math.max(duration, 0.04)
+
+        while true do
+            if requireVehicleSeat and not transitIsValid() then
+                return false
+            end
+
+            local alpha = math.clamp((os.clock() - startedAt) / moveDuration, 0, 1)
+            local desiredRootCFrame = startRootCFrame:Lerp(destinationRootCFrame, alpha)
+            local desiredPivot = desiredRootCFrame * rootInPivot:Inverse()
+            local movedOk = pcall(function()
+                vehicleModel:PivotTo(desiredPivot)
+                -- Freeze only vehicle assembly drift while the model is moved.
+                -- No Humanoid movement or state properties are changed.
+                for _, assemblyRoot in ipairs(vehicleAssemblyRoots) do
+                    if assemblyRoot and assemblyRoot.Parent and not assemblyRoot.Anchored then
+                        assemblyRoot.AssemblyLinearVelocity = Vector3.zero
+                        assemblyRoot.AssemblyAngularVelocity = Vector3.zero
+                    end
+                end
+            end)
+            if not movedOk then
+                return false
+            end
+
+            if alpha >= 1 then
+                break
+            end
+            RunService.Heartbeat:Wait()
+        end
+
+        return vehicleModel.Parent ~= nil
+            and vehicleRoot.Parent ~= nil
+            and (not requireVehicleSeat or transitIsValid())
+    end
+
+    local function movePartTo(part, destinationCFrame, duration)
+        if not part or not part.Parent then
+            return false
+        end
+        local ok, tween = pcall(function()
+            return TweenService:Create(
+                part,
+                TweenInfo.new(math.max(duration, 0.04), Enum.EasingStyle.Linear, Enum.EasingDirection.InOut),
                 {CFrame = destinationCFrame}
             )
-            activeTween = tween
-            tween:Play()
-            local playbackState = tween.Completed:Wait()
-            if activeTween == tween then
-                activeTween = nil
-            end
-            completed = playbackState == Enum.PlaybackState.Completed
         end)
-
-        return ok and completed and transitIsValid()
+        if not ok or not tween then
+            return false
+        end
+        activeTween = tween
+        local playOk = pcall(function() tween:Play() end)
+        if not playOk then
+            activeTween = nil
+            return false
+        end
+        while tween.PlaybackState == Enum.PlaybackState.Playing do
+            RunService.Heartbeat:Wait()
+        end
+        local completed = tween.PlaybackState == Enum.PlaybackState.Completed
+        if activeTween == tween then
+            activeTween = nil
+        end
+        return completed and part.Parent ~= nil
     end
 
     local function getCurrentLanding()
@@ -1876,58 +2069,75 @@ local function teleportToPlayer(targetPlayer)
             return nil
         end
 
-        local offsetPosition = (liveTargetRoot.CFrame * CFrame.new(0, 0, 4)).Position
+        local offsetPosition = (
+            liveTargetRoot.CFrame * CFrame.new(0, 0, landingOffset)
+        ).Position
+        local targetFootY = liveTargetRoot.Position.Y
+            - targetHumanoid.HipHeight
+            - (liveTargetRoot.Size.Y * 0.5)
         local groundY = findTeleportGroundY(
             offsetPosition,
-            {character, targetCharacter},
-            liveTargetRoot.Position.Y - heightOffset
+            {character, vehicleModel, targetCharacter},
+            targetFootY
         )
-        local landingPosition = Vector3.new(
-            offsetPosition.X,
-            groundY + heightOffset,
-            offsetPosition.Z
-        )
-        return liveTargetRoot, landingPosition, groundY
+        return liveTargetRoot, offsetPosition, groundY
     end
 
-    local function restoreTransitState(completedSuccessfully)
+    local function restoreTransitState(success)
         if activeTween then
-            pcall(function()
-                activeTween:Cancel()
-            end)
+            pcall(function() activeTween:Cancel() end)
             activeTween = nil
         end
 
-        -- If the route is interrupted, rise smoothly at the current X/Z instead
-        -- of snapping back to the start with a direct CFrame assignment.
-        if not completedSuccessfully and root and root.Parent
-            and humanoid and humanoid.Parent and humanoid.Health > 0 then
+        -- If interrupted below ground, bring the vehicle back up smoothly at
+        -- its current X/Z. This recovery does not require the target to remain.
+        if not success and vehicleRoot and vehicleRoot.Parent
+            and lastKnownGroundY and undergroundRootY then
             pcall(function()
                 local recoveryPosition = Vector3.new(
-                    root.Position.X,
-                    lastKnownGroundY + heightOffset,
-                    root.Position.Z
+                    vehicleRoot.Position.X,
+                    lastKnownGroundY + rootToBottomOffset,
+                    vehicleRoot.Position.Z
                 )
-                local recoveryDistance = (root.Position - recoveryPosition).Magnitude
+                local recoveryDistance = (vehicleRoot.Position - recoveryPosition).Magnitude
                 if recoveryDistance > 0.75 then
-                    local recoveryTween = TweenService:Create(
-                        root,
-                        TweenInfo.new(
-                            math.max(recoveryDistance / 7, 3),
-                            Enum.EasingStyle.Quad,
-                            Enum.EasingDirection.Out
+                    moveVehicleTo(
+                        makeTeleportFacingCFrame(
+                            recoveryPosition,
+                            vehicleRoot.CFrame.LookVector,
+                            vehicleRoot.CFrame
                         ),
-                        {
-                            CFrame = makeTeleportFacingCFrame(
-                                recoveryPosition,
-                                root.CFrame.LookVector
-                            ),
-                        }
+                        recoveryDistance / math.max(travelSpeed, 1),
+                        false
                     )
-                    activeTween = recoveryTween
-                    recoveryTween:Play()
-                    recoveryTween.Completed:Wait()
-                    activeTween = nil
+                end
+            end)
+        end
+
+        -- If the driver left the seat during travel, recover the avatar too.
+        if not success and humanoid and humanoid.Parent and humanoid.Health > 0
+            and characterRoot and characterRoot.Parent
+            and humanoid.SeatPart ~= seatPart and lastKnownGroundY then
+            pcall(function()
+                local characterGroundY = findTeleportGroundY(
+                    Vector3.new(characterRoot.Position.X, lastKnownGroundY, characterRoot.Position.Z),
+                    {character, vehicleModel},
+                    lastKnownGroundY
+                )
+                local characterOffset = humanoid.HipHeight + characterRoot.Size.Y * 0.5
+                local characterSurfacePosition = Vector3.new(
+                    characterRoot.Position.X,
+                    characterGroundY + characterOffset,
+                    characterRoot.Position.Z
+                )
+                local distance = (characterRoot.Position - characterSurfacePosition).Magnitude
+                if distance > 0.75 then
+                    movePartTo(
+                        characterRoot,
+                        CFrame.new(characterSurfacePosition) * characterRoot.CFrame.Rotation,
+                        distance / math.max(travelSpeed, 1),
+                        false
+                    )
                 end
             end)
         end
@@ -1941,216 +2151,205 @@ local function teleportToPlayer(targetPlayer)
         end
         table.clear(originalCollisions)
 
-        if humanoid and humanoid.Parent then
+        if vehicleRoot and vehicleRoot.Parent then
             pcall(function()
-                humanoid.PlatformStand = originalPlatformStand
-                humanoid.AutoRotate = originalAutoRotate
-                humanoid.WalkSpeed = originalWalkSpeed
-                humanoid.JumpPower = originalJumpPower
-                humanoid.JumpHeight = originalJumpHeight
-                if humanoid.Health > 0 and originalPlatformStand == false then
-                    humanoid:ChangeState(Enum.HumanoidStateType.GettingUp)
-                end
+                vehicleRoot.AssemblyLinearVelocity = Vector3.zero
+                vehicleRoot.AssemblyAngularVelocity = Vector3.zero
             end)
         end
-
-        if root and root.Parent then
-            pcall(function()
-                root.AssemblyLinearVelocity = Vector3.zero
-                root.AssemblyAngularVelocity = Vector3.zero
-            end)
-        end
-
-        teleportInProgress = false
+        STATE.teleportInProgress = false
     end
 
     local succeeded, failureReason = pcall(function()
-        -- Disable only this character's collisions for the short underground transit.
-        for _, descendant in ipairs(character:GetDescendants()) do
-            if descendant:IsA("BasePart") then
-                originalCollisions[descendant] = descendant.CanCollide
-                pcall(function()
-                    descendant.CanCollide = false
-                end)
-            end
+        if not transitIsValid() then
+            error("ต้องอยู่บนรถตลอดการเดินทาง")
         end
 
-        humanoid.PlatformStand = true
-        humanoid.AutoRotate = false
-        humanoid.WalkSpeed = 0
-        humanoid.JumpPower = 0
-        humanoid.JumpHeight = 0
-        humanoid:ChangeState(Enum.HumanoidStateType.Physics)
+        -- Disable collision only on this vehicle and its seated avatar.
+        -- Humanoid PlatformStand/WalkSpeed/Jump settings are never changed.
+        local collisionParts = {}
+        local collisionSeen = {}
+        local function addCollisionPart(part)
+            if part and part:IsA("BasePart") and not collisionSeen[part] then
+                collisionSeen[part] = true
+                table.insert(collisionParts, part)
+            end
+        end
+        for _, part in ipairs(vehicleParts) do
+            addCollisionPart(part)
+        end
+        for _, descendant in ipairs(character:GetDescendants()) do
+            addCollisionPart(descendant)
+        end
+        for _, part in ipairs(collisionParts) do
+            originalCollisions[part] = part.CanCollide
+            pcall(function()
+                part.CanCollide = false
+            end)
+        end
 
         pcall(function()
-            root.AssemblyLinearVelocity = Vector3.zero
-            root.AssemblyAngularVelocity = Vector3.zero
+            vehicleRoot.AssemblyLinearVelocity = Vector3.zero
+            vehicleRoot.AssemblyAngularVelocity = Vector3.zero
         end)
 
         local startGroundY = findTeleportGroundY(
-            root.Position,
-            {character},
-            root.Position.Y - heightOffset
+            vehicleRoot.Position,
+            {character, vehicleModel},
+            vehicleRoot.Position.Y - rootToBottomOffset
         )
         lastKnownGroundY = startGroundY
-        local startDepth = getUndergroundDepth(startGroundY)
-        if not startDepth then
-            error("ระดับใต้ดินของแผนที่ไม่เพียงพออย่างปลอดภัย")
-        end
-        local startUnderPosition = Vector3.new(
-            root.Position.X,
-            startGroundY - startDepth,
-            root.Position.Z
-        )
-        local startUnderCFrame = CFrame.new(startUnderPosition) * root.CFrame.Rotation
-
-        local landingTargetRoot, landingPosition, landingGroundY = getCurrentLanding()
-        if not landingTargetRoot or not landingPosition then
-            error("ผู้เล่นเปลี่ยนตำแหน่งหรือไม่มีพื้นรองรับ")
+        undergroundRootY = getSafeUndergroundRootY(startGroundY)
+        if not undergroundRootY then
+            error("แผนที่ไม่มีระยะใต้ดินที่ปลอดภัยพอ")
         end
 
-        createTeleportRipple(
-            Vector3.new(root.Position.X, startGroundY + 0.06, root.Position.Z),
-            COLORS.purple
+        local startPosition = Vector3.new(
+            vehicleRoot.Position.X,
+            undergroundRootY,
+            vehicleRoot.Position.Z
         )
-
-        friendPanelHint.Text = "กำลังจมลงสู่ใต้ดินลึก..."
-        friendPanelHint.TextColor3 = COLORS.purple
-
-        local descendDistance = (root.Position - startUnderPosition).Magnitude
-        -- Slow, clearly visible-to-the-user descent; the character reaches deep cover first.
-        local descendDuration = math.max(descendDistance / 7, 6)
-        if not moveRootTo(
-            startUnderCFrame,
-            descendDuration,
-            Enum.EasingStyle.Quint,
-            Enum.EasingDirection.In
+        local startRotation = vehicleRoot.CFrame.Rotation
+        local descendDistance = math.abs(vehicleRoot.Position.Y - undergroundRootY)
+        friendPanelHint.Text = "กำลังลงใต้ดินพร้อมรถ..."
+        friendPanelHint.TextColor3 = COLORS.cyan
+        if not moveVehicleTo(
+            CFrame.new(startPosition) * startRotation,
+            descendDistance / travelSpeed,
+            true
         ) then
-            error("การเคลื่อนที่ถูกขัดจังหวะ")
+            error("การลงใต้ดินถูกขัดจังหวะ")
         end
 
-        friendPanelHint.Text = "กำลังเคลื่อนที่ช้า ๆ ใต้ดินไปหา " .. targetPlayer.DisplayName .. "..."
+        local landingTargetRoot, landingOffsetPosition, landingGroundY = getCurrentLanding()
+        if not landingTargetRoot or not landingOffsetPosition then
+            error("ไม่พบตำแหน่งเพื่อน")
+        end
+        local targetUndergroundY = getSafeUndergroundRootY(landingGroundY)
+        if not targetUndergroundY then
+            error("ใต้ตำแหน่งเพื่อนไม่ปลอดภัย")
+        end
+
+        friendPanelHint.Text = "กำลังเคลื่อนรถใต้ดินไปหา " .. targetPlayer.DisplayName .. "..."
         friendPanelHint.TextColor3 = COLORS.cyan
 
-        local startPosition = startUnderPosition
-        local landingDepth = getUndergroundDepth(landingGroundY)
-        if not landingDepth then
-            error("ใต้ตำแหน่งปลายทางมีระยะปลอดภัยไม่เพียงพอ")
-        end
+        local startUnderPosition = vehicleRoot.Position
         local endUnderPosition = Vector3.new(
-            landingPosition.X,
-            landingGroundY - landingDepth,
-            landingPosition.Z
+            landingOffsetPosition.X,
+            targetUndergroundY,
+            landingOffsetPosition.Z
         )
         local horizontalDistance = (
-            Vector3.new(endUnderPosition.X, 0, endUnderPosition.Z)
-            - Vector3.new(startPosition.X, 0, startPosition.Z)
+            Vector3.new(endUnderPosition.X - startUnderPosition.X, 0, endUnderPosition.Z - startUnderPosition.Z)
         ).Magnitude
-        -- Use short, evenly timed ground-following segments so the route is
-        -- continuous and never jumps directly to the destination.
-        local segmentCount = math.clamp(math.ceil(horizontalDistance / 16), 1, 240)
-        -- Gentle underground cruise: approximately 8 studs per second.
-        local travelDuration = math.max(horizontalDistance / 8, 1.5)
-        local previousPosition = startPosition
+        local segmentCount = math.clamp(math.ceil(horizontalDistance / 48), 1, 400)
+        local previousPosition = startUnderPosition
 
         for index = 1, segmentCount do
+            if not transitIsValid() then
+                error("ออกจากรถหรือการเดินทางถูกขัดจังหวะ")
+            end
+
             local alpha = index / segmentCount
-            local x = startPosition.X + (endUnderPosition.X - startPosition.X) * alpha
-            local z = startPosition.Z + (endUnderPosition.Z - startPosition.Z) * alpha
+            local x = startUnderPosition.X
+                + (endUnderPosition.X - startUnderPosition.X) * alpha
+            local z = startUnderPosition.Z
+                + (endUnderPosition.Z - startUnderPosition.Z) * alpha
             local expectedGroundY = startGroundY
                 + (landingGroundY - startGroundY) * alpha
             local sampleGroundY = findTeleportGroundY(
                 Vector3.new(x, expectedGroundY, z),
-                {character, targetCharacter},
+                {character, vehicleModel, targetCharacter},
                 expectedGroundY
             )
             lastKnownGroundY = sampleGroundY
-            local sampleDepth = getUndergroundDepth(sampleGroundY)
-            if not sampleDepth then
+            local waypointY = getSafeUndergroundRootY(sampleGroundY)
+            if not waypointY then
                 error("เส้นทางใต้ดินมีจุดที่ไม่ปลอดภัย")
             end
-            local waypoint = Vector3.new(x, sampleGroundY - sampleDepth, z)
-            local travelDirection = waypoint - previousPosition
-            local waypointCFrame = makeTeleportFacingCFrame(waypoint, travelDirection)
 
-            if not moveRootTo(
+            local waypoint = Vector3.new(x, waypointY, z)
+            local direction = waypoint - previousPosition
+            local waypointCFrame = makeTeleportFacingCFrame(
+                waypoint,
+                direction,
+                vehicleRoot.CFrame
+            )
+            local segmentDistance = (waypoint - previousPosition).Magnitude
+            if not moveVehicleTo(
                 waypointCFrame,
-                travelDuration / segmentCount,
-                Enum.EasingStyle.Linear,
-                Enum.EasingDirection.InOut
+                segmentDistance / travelSpeed,
+                true
             ) then
-                error("การเดินทางถูกขัดจังหวะ")
+                error("การเดินทางใต้ดินถูกขัดจังหวะ")
             end
             previousPosition = waypoint
         end
 
-        -- Recheck the target before emerging so the player does not appear
-        -- at an outdated position if the selected player moved during transit.
-        local latestTargetRoot, latestLandingPosition, latestGroundY = getCurrentLanding()
-        if not latestTargetRoot or not latestLandingPosition then
-            error("ไม่พบตำแหน่งผู้เล่นปลายทาง")
+        -- Re-read the selected player's position before the vehicle emerges.
+        local latestTargetRoot, latestLandingOffset, latestGroundY = getCurrentLanding()
+        if not latestTargetRoot or not latestLandingOffset then
+            error("ไม่พบตำแหน่งเพื่อนปลายทาง")
+        end
+        lastKnownGroundY = latestGroundY
+        local latestUndergroundY = getSafeUndergroundRootY(latestGroundY)
+        if not latestUndergroundY then
+            error("ตำแหน่งปลายทางไม่มีระยะใต้ดินที่ปลอดภัย")
         end
 
-        lastKnownGroundY = latestGroundY
-        local latestDepth = getUndergroundDepth(latestGroundY)
-        if not latestDepth then
-            error("ตำแหน่งเพื่อนไม่มีระยะใต้ดินที่ปลอดภัย")
-        end
         local latestUnderPosition = Vector3.new(
-            latestLandingPosition.X,
-            latestGroundY - latestDepth,
-            latestLandingPosition.Z
+            latestLandingOffset.X,
+            latestUndergroundY,
+            latestLandingOffset.Z
         )
-        local adjustmentDistance = (root.Position - latestUnderPosition).Magnitude
-        if adjustmentDistance > 1.5 then
-            local adjustmentDirection = latestUnderPosition - root.Position
-            if not moveRootTo(
-                makeTeleportFacingCFrame(latestUnderPosition, adjustmentDirection),
-                math.max(adjustmentDistance / 7, 1.5),
-                Enum.EasingStyle.Linear,
-                Enum.EasingDirection.InOut
+        local adjustmentDistance = (vehicleRoot.Position - latestUnderPosition).Magnitude
+        if adjustmentDistance > 1 then
+            local adjustmentDirection = latestUnderPosition - vehicleRoot.Position
+            if not moveVehicleTo(
+                makeTeleportFacingCFrame(latestUnderPosition, adjustmentDirection, vehicleRoot.CFrame),
+                adjustmentDistance / travelSpeed,
+                true
             ) then
-                error("ปรับตำแหน่งปลายทางไม่สำเร็จ")
+                error("ปรับตำแหน่งรถใต้ดินไม่สำเร็จ")
             end
         end
 
-        friendPanelHint.Text = "กำลังขึ้นจากพื้น..."
-        friendPanelHint.TextColor3 = COLORS.cyan
-        createTeleportRipple(
-            Vector3.new(
-                latestLandingPosition.X,
-                latestGroundY + 0.06,
-                latestLandingPosition.Z
-            ),
-            COLORS.cyan
+        local landingRootPosition = Vector3.new(
+            latestLandingOffset.X,
+            latestGroundY + rootToBottomOffset,
+            latestLandingOffset.Z
         )
+        local faceDirection = latestTargetRoot.Position - landingRootPosition
+        local emergeCFrame = makeTeleportFacingCFrame(
+            landingRootPosition,
+            faceDirection,
+            vehicleRoot.CFrame
+        )
+        local emergeDistance = (vehicleRoot.Position - landingRootPosition).Magnitude
 
-        local faceDirection = latestTargetRoot.Position - latestLandingPosition
-        local emergeCFrame = makeTeleportFacingCFrame(latestLandingPosition, faceDirection)
-        local emergeDistance = (root.Position - emergeCFrame.Position).Magnitude
-        local emergeDuration = math.max(emergeDistance / 7, 6)
-        if not moveRootTo(
+        friendPanelHint.Text = "กำลังขึ้นจากใต้ดิน..."
+        friendPanelHint.TextColor3 = COLORS.cyan
+        if not moveVehicleTo(
             emergeCFrame,
-            emergeDuration,
-            Enum.EasingStyle.Quart,
-            Enum.EasingDirection.Out
+            emergeDistance / travelSpeed,
+            true
         ) then
-            error("ขึ้นจากพื้นไม่สำเร็จ")
+            error("การขึ้นจากใต้ดินถูกขัดจังหวะ")
         end
+
+        completedSuccessfully = true
     end)
 
-    restoreTransitState(succeeded)
+    restoreTransitState(succeeded and completedSuccessfully)
 
-    if not succeeded then
-        local stillHere = targetPlayer.Parent == Players
-            and targetPlayer.Character == targetCharacter
-        if not stillHere then
-            return showTeleportError("ผู้เล่นออกจากเกมหรือเกิดใหม่ระหว่างทาง")
-        end
-        return showTeleportError("เดินทางไม่สำเร็จ เซิร์ฟเวอร์อาจดึงตำแหน่งกลับ")
+    if not succeeded or not completedSuccessfully then
+        local message = typeof(failureReason) == "string"
+            and string.sub(failureReason, 1, 140)
+            or "เดินทางไม่สำเร็จ ระบบคืนรถกลับสู่พื้นแล้ว"
+        return showTeleportError(message)
     end
 
-    friendPanelHint.Text = "เดินทางใต้ดินและขึ้นมาหา " .. targetPlayer.DisplayName .. " แล้ว"
+    friendPanelHint.Text = "ถึง " .. targetPlayer.DisplayName .. " แล้ว"
     friendPanelHint.TextColor3 = COLORS.green
     return true
 end
@@ -2194,23 +2393,23 @@ local function destroyVoiceMeter(tracker)
 end
 
 local function removeVoiceTracker(targetPlayer)
-    local tracker = voiceTrackers[targetPlayer]
+    local tracker = STATE.voiceTrackers[targetPlayer]
     if not tracker then
         return
     end
 
     destroyVoiceBillboard(tracker)
     destroyVoiceMeter(tracker)
-    voiceTrackers[targetPlayer] = nil
+    STATE.voiceTrackers[targetPlayer] = nil
 end
 
 local function clearVoiceRows()
-    for _, row in ipairs(voiceRows) do
+    for _, row in ipairs(STATE.voiceRows) do
         if row and row.Parent then
             row:Destroy()
         end
     end
-    table.clear(voiceRows)
+    table.clear(STATE.voiceRows)
 end
 
 local function createVoiceBillboard(targetPlayer, tracker)
@@ -2450,14 +2649,14 @@ local function getPlayerDistance(targetPlayer)
         or character.PrimaryPart
     )
     if not root or not root:IsA("BasePart")
-        or not currentRoot or not currentRoot.Parent then
+        or not STATE.currentRoot or not STATE.currentRoot.Parent then
         return math.huge
     end
-    return (root.Position - currentRoot.Position).Magnitude
+    return (root.Position - STATE.currentRoot.Position).Magnitude
 end
 
 local function refreshVoiceList()
-    if not voicePanel or not voicePanel.Visible then
+    if not STATE.voicePanel or not STATE.voicePanel.Visible then
         return
     end
 
@@ -2467,7 +2666,7 @@ local function refreshVoiceList()
     local speakingCount = 0
     local hasAnyVoiceDevice = false
 
-    for targetPlayer, tracker in pairs(voiceTrackers) do
+    for targetPlayer, tracker in pairs(STATE.voiceTrackers) do
         if targetPlayer.Parent == Players and tracker.device then
             hasAnyVoiceDevice = true
         end
@@ -2497,7 +2696,7 @@ local function refreshVoiceList()
     end)
 
     local micCount = #micUsers
-    voiceStatusLabel.Text = string.format(
+    STATE.voiceStatusLabel.Text = string.format(
         "ไมค์: %d  |  พูด: %d",
         micCount,
         speakingCount
@@ -2523,22 +2722,22 @@ local function refreshVoiceList()
         empty.TextColor3 = COLORS.muted
         empty.TextSize = 9
         empty.ZIndex = 32
-        empty.Parent = voiceList
+        empty.Parent = STATE.voiceList
 
         if not useAudioApiEnabled then
             empty.Text = "เปิด Audio API ในการตั้งค่าเกม"
-            voicePanelHint.Text = "เปิด Audio API ในการตั้งค่าเกม"
+            STATE.voicePanelHint.Text = "เปิด Audio API ในการตั้งค่าเกม"
         elseif not hasAnyVoiceDevice then
             empty.Text = "ยังไม่พบข้อมูลไมค์"
-            voicePanelHint.Text = "ขึ้นอยู่กับการตั้งค่าเสียงของเกม"
+            STATE.voicePanelHint.Text = "ขึ้นอยู่กับการตั้งค่าเสียงของเกม"
         else
             empty.Text = "ไม่มีคนเปิดไมค์"
-            voicePanelHint.Text = "พูด = พบเสียง  •  ไมค์ = เปิดอยู่"
+            STATE.voicePanelHint.Text = "พูด = พบเสียง  •  ไมค์ = เปิดอยู่"
         end
         return
     end
 
-    voicePanelHint.Text = "พูด = พบเสียง  •  ไมค์ = เปิดอยู่"
+    STATE.voicePanelHint.Text = "พูด = พบเสียง  •  ไมค์ = เปิดอยู่"
 
     for index, item in ipairs(micUsers) do
         local targetPlayer = item.player
@@ -2551,7 +2750,7 @@ local function refreshVoiceList()
         row.BorderSizePixel = 0
         row.LayoutOrder = index
         row.ZIndex = 32
-        row.Parent = voiceList
+        row.Parent = STATE.voiceList
         addCorner(row, 7)
 
         local nameLabel = Instance.new("TextLabel")
@@ -2611,18 +2810,18 @@ local function refreshVoiceList()
         addCorner(locateButton, 7)
 
         locateButton.Activated:Connect(function()
-            if selectPlayerForMarker then
-                selectPlayerForMarker(targetPlayer)
+            if STATE.selectPlayerForMarker then
+                STATE.selectPlayerForMarker(targetPlayer)
             end
         end)
 
-        table.insert(voiceRows, row)
+        table.insert(STATE.voiceRows, row)
     end
 end
 
 local function updateVoiceMonitor()
     for _, targetPlayer in ipairs(Players:GetPlayers()) do
-        local tracker = voiceTrackers[targetPlayer]
+        local tracker = STATE.voiceTrackers[targetPlayer]
         if not tracker then
             tracker = {
                 player = targetPlayer,
@@ -2633,13 +2832,13 @@ local function updateVoiceMonitor()
                 aboveThresholdSamples = 0,
                 nextMeterRetry = 0,
             }
-            voiceTrackers[targetPlayer] = tracker
+            STATE.voiceTrackers[targetPlayer] = tracker
         end
 
         readVoiceMicState(targetPlayer, tracker)
     end
 
-    for targetPlayer in pairs(voiceTrackers) do
+    for targetPlayer in pairs(STATE.voiceTrackers) do
         if targetPlayer.Parent ~= Players then
             removeVoiceTracker(targetPlayer)
         end
@@ -2647,55 +2846,55 @@ local function updateVoiceMonitor()
 end
 
 local function closeVoiceMonitor()
-    if voicePanel then
-        voicePanel.Visible = false
+    if STATE.voicePanel then
+        STATE.voicePanel.Visible = false
     end
-    if stopVoiceMonitor then
-        stopVoiceMonitor()
+    if STATE.stopVoiceMonitor then
+        STATE.stopVoiceMonitor()
     end
     body.Visible = true
 end
 
-stopVoiceMonitor = function()
-    voiceMonitorEnabled = false
+STATE.stopVoiceMonitor = function()
+    STATE.voiceMonitorEnabled = false
 
-    if voiceMonitorConnection then
-        voiceMonitorConnection:Disconnect()
-        voiceMonitorConnection = nil
+    if STATE.voiceMonitorConnection then
+        STATE.voiceMonitorConnection:Disconnect()
+        STATE.voiceMonitorConnection = nil
     end
 
-    for targetPlayer in pairs(voiceTrackers) do
+    for targetPlayer in pairs(STATE.voiceTrackers) do
         removeVoiceTracker(targetPlayer)
     end
 
     clearVoiceRows()
 end
 
-startVoiceMonitor = function()
-    voiceMonitorEnabled = true
+STATE.startVoiceMonitor = function()
+    STATE.voiceMonitorEnabled = true
 
-    if voiceMonitorConnection then
+    if STATE.voiceMonitorConnection then
         return
     end
 
     local sampleAccumulator = 0
-    voiceRefreshAccumulator = 0
+    STATE.voiceRefreshAccumulator = 0
 
-    voiceMonitorConnection = RunService.Heartbeat:Connect(function(deltaTime)
-        if not voiceMonitorEnabled or not voicePanel.Visible then
+    STATE.voiceMonitorConnection = RunService.Heartbeat:Connect(function(deltaTime)
+        if not STATE.voiceMonitorEnabled or not STATE.voicePanel.Visible then
             return
         end
 
         sampleAccumulator += deltaTime
-        voiceRefreshAccumulator += deltaTime
+        STATE.voiceRefreshAccumulator += deltaTime
 
         if sampleAccumulator >= VOICE_SAMPLE_INTERVAL then
             sampleAccumulator = 0
             updateVoiceMonitor()
         end
 
-        if voiceRefreshAccumulator >= VOICE_LIST_REFRESH_INTERVAL then
-            voiceRefreshAccumulator = 0
+        if STATE.voiceRefreshAccumulator >= VOICE_LIST_REFRESH_INTERVAL then
+            STATE.voiceRefreshAccumulator = 0
             refreshVoiceList()
         end
     end)
@@ -2705,25 +2904,25 @@ startVoiceMonitor = function()
 end
 
 voiceMonitorButton.Activated:Connect(function()
-    if voicePanel.Visible then
+    if STATE.voicePanel.Visible then
         closeVoiceMonitor()
     else
         friendPanel.Visible = false
-        voicePanel.Visible = true
+        STATE.voicePanel.Visible = true
         body.Visible = false
-        startVoiceMonitor()
+        STATE.startVoiceMonitor()
     end
 end)
 
 voiceCloseButton.Activated:Connect(closeVoiceMonitor)
 
 local function clearFriendRows()
-    for _, row in ipairs(friendRows) do
+    for _, row in ipairs(STATE.friendRows) do
         if row and row.Parent then
             row:Destroy()
         end
     end
-    table.clear(friendRows)
+    table.clear(STATE.friendRows)
 end
 
 local function refreshFriendList()
@@ -2763,7 +2962,7 @@ local function refreshFriendList()
         empty.TextSize = 9
         empty.ZIndex = 22
         empty.Parent = friendList
-        table.insert(friendRows, empty)
+        table.insert(STATE.friendRows, empty)
         return
     end
 
@@ -2777,7 +2976,7 @@ local function refreshFriendList()
         row.BorderSizePixel = 0
         row.AutoButtonColor = true
         row.Font = Enum.Font.GothamMedium
-        local friendStatus = friendStatusCache[otherPlayer.UserId]
+        local friendStatus = STATE.friendStatusCache[otherPlayer.UserId]
         local prefix = friendStatus == true and "เพื่อน  |  "
             or (friendStatus == false and "ผู้เล่น  |  " or "")
         row.Text = prefix .. string.format("%s   @%s", otherPlayer.DisplayName, otherPlayer.Name)
@@ -2795,10 +2994,10 @@ local function refreshFriendList()
         rowPadding.Parent = row
 
         row.Activated:Connect(function()
-            if friendPanelMode == "teleport" then
+            if STATE.friendPanelMode == "teleport" then
                 teleportToPlayer(otherPlayer)
             else
-                selectPlayerForMarker(otherPlayer)
+                STATE.selectPlayerForMarker(otherPlayer)
             end
         end)
 
@@ -2808,7 +3007,7 @@ local function refreshFriendList()
                     return player:IsFriendsWith(otherPlayer.UserId)
                 end)
                 if ok then
-                    friendStatusCache[otherPlayer.UserId] = isFriend
+                    STATE.friendStatusCache[otherPlayer.UserId] = isFriend
                     if row.Parent then
                         local tag = isFriend and "เพื่อน  |  " or "ผู้เล่น  |  "
                         row.Text = tag .. string.format(
@@ -2822,20 +3021,20 @@ local function refreshFriendList()
             end)
         end
 
-        table.insert(friendRows, row)
+        table.insert(STATE.friendRows, row)
     end
 end
 
 local function openFriendPanel(mode)
-    if friendPanel.Visible and friendPanelMode == mode then
+    if friendPanel.Visible and STATE.friendPanelMode == mode then
         closeFriendPanel()
         return
     end
 
-    friendPanelMode = mode
+    STATE.friendPanelMode = mode
     if mode == "teleport" then
         friendHeader.Text = "วาปไปหาเพื่อน"
-        friendPanelHint.Text = "แตะชื่อเพื่อจมลึกใต้ดินและเคลื่อนไปหา"
+        friendPanelHint.Text = "เลือกเพื่อน • ต้องนั่งรถและรถต้องเคลื่อนที่"
         clearMarkerButton.Visible = false
     else
         friendHeader.Text = "ค้นหาผู้เล่น"
@@ -2845,8 +3044,8 @@ local function openFriendPanel(mode)
     friendPanelHint.TextColor3 = COLORS.muted
 
     friendPanel.Visible = true
-    voicePanel.Visible = false
-    if stopVoiceMonitor then stopVoiceMonitor() end
+    STATE.voicePanel.Visible = false
+    if STATE.stopVoiceMonitor then STATE.stopVoiceMonitor() end
     body.Visible = false
     friendSearchBox:ReleaseFocus()
     refreshFriendList()
@@ -2857,6 +3056,21 @@ friendButton.Activated:Connect(function()
 end)
 
 teleportFriendButton.Activated:Connect(function()
+    local character = player.Character
+    local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+    local seatPart = humanoid and humanoid.SeatPart
+    local isVehicleSeat = seatPart and seatPart:IsA("VehicleSeat")
+    local isDetectedVehicle = seatPart
+        and vehicleState
+        and vehicleState.seatPart == seatPart
+        and vehicleState.isVehicle == true
+
+    if not seatPart or (not isVehicleSeat and not isDetectedVehicle) then
+        vehicleStatus.Text = "วาปไปหาเพื่อน: ต้องนั่งรถก่อน"
+        vehicleStatus.TextColor3 = COLORS.red
+        return
+    end
+
     openFriendPanel("teleport")
 end)
 
@@ -2864,19 +3078,19 @@ friendCloseButton.Activated:Connect(closeFriendPanel)
 clearMarkerButton.Activated:Connect(clearPlayerMarker)
 friendSearchBox:GetPropertyChangedSignal("Text"):Connect(refreshFriendList)
 
-local playerAddedConnection = Players.PlayerAdded:Connect(function()
+STATE.playerAddedConnection = Players.PlayerAdded:Connect(function()
     if friendPanel.Visible then
         refreshFriendList()
     end
 end)
 
-local playerRemovingConnection = Players.PlayerRemoving:Connect(function(leavingPlayer)
-    friendStatusCache[leavingPlayer.UserId] = nil
+STATE.playerRemovingConnection = Players.PlayerRemoving:Connect(function(leavingPlayer)
+    STATE.friendStatusCache[leavingPlayer.UserId] = nil
     removeVoiceTracker(leavingPlayer)
-    if voicePanel.Visible then
+    if STATE.voicePanel.Visible then
         task.defer(refreshVoiceList)
     end
-    if leavingPlayer == selectedPlayer then
+    if leavingPlayer == STATE.selectedPlayer then
         clearPlayerMarker()
     end
     if friendPanel.Visible then
@@ -2888,8 +3102,8 @@ local playerRemovingConnection = Players.PlayerRemoving:Connect(function(leaving
     end
 end)
 
-local arrowRenderConnection = RunService.RenderStepped:Connect(function()
-    local targetPlayer = selectedPlayer
+STATE.arrowRenderConnection = RunService.RenderStepped:Connect(function()
+    local targetPlayer = STATE.selectedPlayer
     if not targetPlayer or targetPlayer.Parent ~= Players then
         markerFrame.Visible = false
         return
@@ -2956,8 +3170,8 @@ end)
 local MIN_BOOST_PERCENT = 0
 local MAX_BOOST_PERCENT = 300
 local BOOST_STEP = 10
-local boostPercent = 100
-local vehicleBoostEnabled = false
+STATE.boostPercent = 100
+STATE.vehicleBoostEnabled = false
 
 vehicleState = {
     seatPart = nil,
@@ -2978,22 +3192,22 @@ vehicleState = {
     passengerBoostAttempts = 0,
 }
 
-local vehicleStatusAccumulator = 0
-local vehicleSettingsAccumulator = 0
+STATE.vehicleStatusAccumulator = 0
+STATE.vehicleSettingsAccumulator = 0
 
 --// FRONT-ONLY LOCAL NOCLIP -----------------------------------------------
-local noclipEnabled = false
-local noclipAccumulator = 0
-local onWaterAccumulator = 0
+STATE.noclipEnabled = false
+STATE.noclipAccumulator = 0
+STATE.onWaterAccumulator = 0
 
 -- One shared collision manager prevents Noclip and OnWater from restoring
 -- a part while the other feature still needs that part non-collidable.
-local collisionOriginals = {}
-local noclipParts = {}
-local onWaterParts = {}
+STATE.collisionOriginals = {}
+STATE.noclipParts = {}
+STATE.onWaterParts = {}
 
 local function partHasCollisionOwner(part)
-    return noclipParts[part] == true or onWaterParts[part] == true
+    return STATE.noclipParts[part] == true or STATE.onWaterParts[part] == true
 end
 
 local function disableCollisionFor(part, ownerSet)
@@ -3001,13 +3215,13 @@ local function disableCollisionFor(part, ownerSet)
         return false
     end
 
-    local original = collisionOriginals[part]
+    local original = STATE.collisionOriginals[part]
     if original == nil then
         if not part.CanCollide then
             return false
         end
         original = part.CanCollide
-        collisionOriginals[part] = original
+        STATE.collisionOriginals[part] = original
     end
 
     ownerSet[part] = true
@@ -3026,12 +3240,12 @@ local function restoreCollisionPart(part)
         return
     end
 
-    local original = collisionOriginals[part]
+    local original = STATE.collisionOriginals[part]
     if original ~= nil then
         pcall(function()
             part.CanCollide = original
         end)
-        collisionOriginals[part] = nil
+        STATE.collisionOriginals[part] = nil
     end
 end
 
@@ -3059,7 +3273,7 @@ local function clearCollisionOwner(ownerSet)
 
     for part in pairs(ownerSet) do
         ownerSet[part] = nil
-        local original = collisionOriginals[part]
+        local original = STATE.collisionOriginals[part]
         if original ~= nil then
             table.insert(restoreList, {
                 part = part,
@@ -3075,8 +3289,8 @@ local function clearCollisionOwner(ownerSet)
                 pcall(function()
                     part.CanCollide = entry.original
                 end)
-                if collisionOriginals[part] == entry.original then
-                    collisionOriginals[part] = nil
+                if STATE.collisionOriginals[part] == entry.original then
+                    STATE.collisionOriginals[part] = nil
                 end
             end
         end
@@ -3090,11 +3304,11 @@ local function clearCollisionOwner(ownerSet)
 end
 
 local function restoreAllNoclip()
-    clearCollisionOwner(noclipParts)
+    clearCollisionOwner(STATE.noclipParts)
 end
 
 local function restoreAllOnWater()
-    clearCollisionOwner(onWaterParts)
+    clearCollisionOwner(STATE.onWaterParts)
 end
 
 local function horizontalUnit(vector)
@@ -3165,9 +3379,9 @@ local function getNoclipProbeTarget()
         return root, model, direction, boxCFrame, boxSize, true
     end
 
-    local root = currentRoot
-    local character = currentCharacter
-    local humanoid = currentHumanoid
+    local root = STATE.currentRoot
+    local character = STATE.currentCharacter
+    local humanoid = STATE.currentHumanoid
 
     if not root or not root.Parent or not character or not humanoid then
         return nil
@@ -3212,7 +3426,7 @@ local function isOtherCharacterPart(part, ownContainer)
     end
 
     local model = part:FindFirstAncestorOfClass("Model")
-    if not model or model == ownContainer or model == currentCharacter then
+    if not model or model == ownContainer or model == STATE.currentCharacter then
         return false
     end
 
@@ -3220,7 +3434,7 @@ local function isOtherCharacterPart(part, ownContainer)
 end
 
 local function updateNoclip()
-    if not noclipEnabled then
+    if not STATE.noclipEnabled then
         return
     end
 
@@ -3240,8 +3454,8 @@ local function updateNoclip()
         end
     end
 
-    addExcluded(currentCharacter)
-    if container and container ~= currentCharacter then
+    addExcluded(STATE.currentCharacter)
+    if container and container ~= STATE.currentCharacter then
         addExcluded(container)
     end
     addExcluded(vehicleState.seatPart)
@@ -3296,7 +3510,7 @@ local function updateNoclip()
             return false
         end
 
-        local changed = disableCollisionFor(part, noclipParts)
+        local changed = disableCollisionFor(part, STATE.noclipParts)
         if changed then
             seenParts[part] = true
         end
@@ -3380,11 +3594,11 @@ local function updateNoclip()
         castParams.FilterDescendantsInstances = exclude
     end
 
-    releaseInactiveCollisionParts(noclipParts, seenParts)
+    releaseInactiveCollisionParts(STATE.noclipParts, seenParts)
 end
 
 local function updateNoclipButton()
-    if noclipEnabled then
+    if STATE.noclipEnabled then
         noclipButton.Text = "ทะลุ  •  เปิด"
         noclipButton.TextColor3 = COLORS.green
         noclipButton.BackgroundColor3 = COLORS.activeBlue
@@ -3396,8 +3610,8 @@ local function updateNoclipButton()
 end
 
 noclipButton.Activated:Connect(function()
-    noclipEnabled = not noclipEnabled
-    if noclipEnabled then
+    STATE.noclipEnabled = not STATE.noclipEnabled
+    if STATE.noclipEnabled then
         updateNoclip()
     else
         restoreAllNoclip()
@@ -3405,8 +3619,8 @@ noclipButton.Activated:Connect(function()
     updateNoclipButton()
 end)
 
-local onWaterY = nil
-local onWaterTarget = nil
+STATE.onWaterY = nil
+STATE.onWaterTarget = nil
 local function isOnWaterVehicleReady()
     return vehicleState
         and vehicleState.isVehicle == true
@@ -3425,28 +3639,28 @@ local function getOnWaterTarget()
 end
 
 local function refreshOnWaterTarget(forceCapture)
-    if not onWaterEnabled then
+    if not STATE.onWaterEnabled then
         return
     end
 
     local root = getOnWaterTarget()
-    if forceCapture or root ~= onWaterTarget then
-        clearCollisionOwner(onWaterParts)
-        onWaterTarget = root
-        onWaterY = root and root.Position.Y or nil
+    if forceCapture or root ~= STATE.onWaterTarget then
+        clearCollisionOwner(STATE.onWaterParts)
+        STATE.onWaterTarget = root
+        STATE.onWaterY = root and root.Position.Y or nil
     end
 end
 
 local function updateOnWaterHeight(deltaTime)
-    if not onWaterEnabled or onWaterY == nil or not isOnWaterVehicleReady() then
+    if not STATE.onWaterEnabled or STATE.onWaterY == nil or not isOnWaterVehicleReady() then
         return
     end
 
     local verticalInput = 0
-    if keyState[Enum.KeyCode.Space] or guiAscendHeld then
+    if STATE.keyState[Enum.KeyCode.Space] or STATE.guiAscendHeld then
         verticalInput += 1
     end
-    if keyState[Enum.KeyCode.LeftControl] or guiDescendHeld then
+    if STATE.keyState[Enum.KeyCode.LeftControl] or STATE.guiDescendHeld then
         verticalInput -= 1
     end
 
@@ -3459,7 +3673,7 @@ local function updateOnWaterHeight(deltaTime)
     -- sudden height jump after a lag spike or window focus pause.
     local safeDelta = math.clamp(tonumber(deltaTime) or 0, 0, 0.05)
     local verticalSpeed = getFlightSpeed()
-    onWaterY += verticalInput * verticalSpeed * safeDelta
+    STATE.onWaterY += verticalInput * verticalSpeed * safeDelta
 end
 
 local function getOnWaterDirection(root)
@@ -3500,25 +3714,25 @@ local function getOnWaterDirection(root)
 end
 
 local function updateOnWaterLock()
-    if not onWaterEnabled then
+    if not STATE.onWaterEnabled then
         return
     end
 
     local root, container, isVehicle = getOnWaterTarget()
-    if root ~= onWaterTarget then
+    if root ~= STATE.onWaterTarget then
         refreshOnWaterTarget(true)
         root, container, isVehicle = getOnWaterTarget()
     end
 
-    if not root or not root.Parent or not isVehicle or onWaterY == nil then
+    if not root or not root.Parent or not isVehicle or STATE.onWaterY == nil then
         restoreAllOnWater()
         return
     end
 
     local position = root.Position
-    if math.abs(position.Y - onWaterY) > 0.015 then
+    if math.abs(position.Y - STATE.onWaterY) > 0.015 then
         pcall(function()
-            root.CFrame = CFrame.new(position.X, onWaterY, position.Z)
+            root.CFrame = CFrame.new(position.X, STATE.onWaterY, position.Z)
                 * root.CFrame.Rotation
         end)
     end
@@ -3532,12 +3746,12 @@ local function updateOnWaterLock()
 end
 
 local function updateOnWaterCollision()
-    if not onWaterEnabled then
+    if not STATE.onWaterEnabled then
         return
     end
 
     local root, container, isVehicle = getOnWaterTarget()
-    if not root or not root.Parent or not isVehicle or onWaterY == nil then
+    if not root or not root.Parent or not isVehicle or STATE.onWaterY == nil then
         restoreAllOnWater()
         return
     end
@@ -3562,15 +3776,15 @@ local function updateOnWaterCollision()
     local scanDepth = math.max(3.0, zExtent * 2 + 2.5)
     local scanHeight = math.clamp(boxSize.Y * 0.55, 1.8, 4.5)
 
-    local scanCenter = Vector3.new(root.Position.X, onWaterY, root.Position.Z)
+    local scanCenter = Vector3.new(root.Position.X, STATE.onWaterY, root.Position.Z)
     local scanCFrame = CFrame.new(scanCenter)
     local scanSize = Vector3.new(scanWidth, scanHeight, scanDepth)
 
     local exclude = {}
-    if currentCharacter then
-        table.insert(exclude, currentCharacter)
+    if STATE.currentCharacter then
+        table.insert(exclude, STATE.currentCharacter)
     end
-    if container and container ~= currentCharacter then
+    if container and container ~= STATE.currentCharacter then
         table.insert(exclude, container)
     end
     if vehicleState.seatPart then
@@ -3591,7 +3805,7 @@ local function updateOnWaterCollision()
             return false
         end
 
-        local changed = disableCollisionFor(part, onWaterParts)
+        local changed = disableCollisionFor(part, STATE.onWaterParts)
         if changed then
             seenParts[part] = true
         end
@@ -3663,11 +3877,11 @@ local function updateOnWaterCollision()
         end
     end
 
-    releaseInactiveCollisionParts(onWaterParts, seenParts)
+    releaseInactiveCollisionParts(STATE.onWaterParts, seenParts)
 end
 
 local function updateOnWaterButton()
-    if onWaterEnabled then
+    if STATE.onWaterEnabled then
         onWaterButton.Text = "ล็อกระดับ  •  เปิด"
         onWaterButton.TextColor3 = COLORS.cyan
         onWaterButton.BackgroundColor3 = COLORS.activeBlue
@@ -3684,58 +3898,58 @@ end
 
 local function setOnWaterEnabled(enabled)
     if enabled and not isOnWaterVehicleReady() then
-        if onWaterEnabled then
-            onWaterEnabled = false
+        if STATE.onWaterEnabled then
+            STATE.onWaterEnabled = false
             restoreAllOnWater()
-            onWaterTarget = nil
-            onWaterY = nil
+            STATE.onWaterTarget = nil
+            STATE.onWaterY = nil
         end
         updateOnWaterButton()
         return false
     end
 
-    if onWaterEnabled == enabled then
+    if STATE.onWaterEnabled == enabled then
         updateOnWaterButton()
-        return onWaterEnabled
+        return STATE.onWaterEnabled
     end
 
-    onWaterEnabled = enabled
+    STATE.onWaterEnabled = enabled
 
-    if onWaterEnabled then
+    if STATE.onWaterEnabled then
         refreshOnWaterTarget(true)
-        if not onWaterTarget or onWaterY == nil then
-            onWaterEnabled = false
+        if not STATE.onWaterTarget or STATE.onWaterY == nil then
+            STATE.onWaterEnabled = false
             restoreAllOnWater()
-            onWaterTarget = nil
-            onWaterY = nil
+            STATE.onWaterTarget = nil
+            STATE.onWaterY = nil
         else
             updateOnWaterLock()
             updateOnWaterCollision()
         end
     else
         restoreAllOnWater()
-        onWaterTarget = nil
-        onWaterY = nil
+        STATE.onWaterTarget = nil
+        STATE.onWaterY = nil
     end
 
     updateOnWaterButton()
-    return onWaterEnabled
+    return STATE.onWaterEnabled
 end
 
 onWaterButton.Activated:Connect(function()
-    if not onWaterEnabled and not isOnWaterVehicleReady() then
+    if not STATE.onWaterEnabled and not isOnWaterVehicleReady() then
         updateOnWaterButton()
         return
     end
 
-    setOnWaterEnabled(not onWaterEnabled)
+    setOnWaterEnabled(not STATE.onWaterEnabled)
 end)
 
 local function updateBoostSliderUI()
-    local ratio = boostPercent / MAX_BOOST_PERCENT
+    local ratio = STATE.boostPercent / MAX_BOOST_PERCENT
     boostFill.Size = UDim2.new(ratio, 0, 1, 0)
     boostKnob.Position = UDim2.new(ratio, 0, 0.5, 0)
-    boostValueLabel.Text = string.format("บูสต์ +%d%%", boostPercent)
+    boostValueLabel.Text = string.format("บูสต์ +%d%%", STATE.boostPercent)
 end
 
 local function restoreVehicleProperties()
@@ -3917,7 +4131,7 @@ local function setDetectedSeat(seatPart)
 
                 if occupant then
                     occupiedVehicleSeat = occupiedVehicleSeat or descendant
-                    if occupant == currentHumanoid then
+                    if occupant == STATE.currentHumanoid then
                         localOccupiedVehicleSeat = descendant
                         break
                     end
@@ -3968,19 +4182,19 @@ local function setDetectedSeat(seatPart)
 
     local isLocalVehicleSeat =
         seatPart:IsA("VehicleSeat")
-        and currentHumanoid ~= nil
-        and currentHumanoid.SeatPart == seatPart
+        and STATE.currentHumanoid ~= nil
+        and STATE.currentHumanoid.SeatPart == seatPart
         and not seatLooksPassenger
 
     local isLocalCustomDriverSeat =
         seatPart:IsA("Seat")
-        and currentHumanoid ~= nil
-        and currentHumanoid.SeatPart == seatPart
-        and localSeatOccupant == currentHumanoid
+        and STATE.currentHumanoid ~= nil
+        and STATE.currentHumanoid.SeatPart == seatPart
+        and localSeatOccupant == STATE.currentHumanoid
         and namedCustomDriverSeat
 
     vehicleState.isDriver =
-        (driverHumanoid ~= nil and driverHumanoid == currentHumanoid)
+        (driverHumanoid ~= nil and driverHumanoid == STATE.currentHumanoid)
         or isLocalVehicleSeat
         or isLocalCustomDriverSeat
 
@@ -4056,7 +4270,7 @@ local function applyVehicleSeatSettings()
     local seat = vehicleState.controlSeat
     local original = vehicleState.original
 
-    if not vehicleBoostEnabled or boostPercent <= 0 or not seat
+    if not STATE.vehicleBoostEnabled or STATE.boostPercent <= 0 or not seat
         or not seat.Parent or not original then
         if seat and seat.Parent and original then
             pcall(function()
@@ -4068,7 +4282,7 @@ local function applyVehicleSeatSettings()
         return
     end
 
-    local multiplier = 1 + (boostPercent / 100)
+    local multiplier = 1 + (STATE.boostPercent / 100)
 
     pcall(function()
         if original.MaxSpeed > 0 then
@@ -4078,7 +4292,7 @@ local function applyVehicleSeatSettings()
             seat.Torque = original.Torque * multiplier
         end
         if original.TurnSpeed > 0 then
-            seat.TurnSpeed = original.TurnSpeed * (1 + boostPercent / 300)
+            seat.TurnSpeed = original.TurnSpeed * (1 + STATE.boostPercent / 300)
         end
     end)
 end
@@ -4132,7 +4346,7 @@ local function updateVehicleSpeedReadout()
     end
 
     local actualSpeed = root.AssemblyLinearVelocity.Magnitude
-    local multiplier = 1 + (boostPercent / 100)
+    local multiplier = 1 + (STATE.boostPercent / 100)
     local calculatedMax = vehicleState.baseSpeed * multiplier
     local estimatedMark = vehicleState.baseSpeedIsEstimated and "~" or ""
 
@@ -4147,7 +4361,7 @@ local function updateVehicleSpeedReadout()
         calculatedMax * STUDS_PER_SECOND_TO_KMH
     )
     vehicleSpeedStatus.TextColor3 =
-        vehicleBoostEnabled and COLORS.green or COLORS.text
+        STATE.vehicleBoostEnabled and COLORS.green or COLORS.text
 end
 
 local function updateVehicleStatus()
@@ -4156,7 +4370,7 @@ local function updateVehicleStatus()
     local seatPart = vehicleState.seatPart
 
     if not seatPart or not seatPart.Parent then
-        if vehicleBoostEnabled then
+        if STATE.vehicleBoostEnabled then
             vehicleStatus.Text = "บูสต์ • รอรถ"
             vehicleStatus.TextColor3 = COLORS.purple
         else
@@ -4174,19 +4388,19 @@ local function updateVehicleStatus()
         return
     end
 
-    if vehicleBoostEnabled then
+    if STATE.vehicleBoostEnabled then
         if vehicleState.isDriver then
             vehicleStatus.Text = string.format(
                 "%s • คนขับ • +%d%%",
                 vehicleName,
-                boostPercent
+                STATE.boostPercent
             )
             vehicleStatus.TextColor3 = COLORS.green
         else
             vehicleStatus.Text = string.format(
                 "%s • ผู้โดยสาร • +%d%%",
                 vehicleName,
-                boostPercent
+                STATE.boostPercent
             )
             vehicleStatus.TextColor3 = COLORS.cyan
         end
@@ -4197,7 +4411,7 @@ local function updateVehicleStatus()
 end
 
 local function updateVehicleButton()
-    if vehicleBoostEnabled then
+    if STATE.vehicleBoostEnabled then
         vehicleButton.Text = "บูสต์  •  เปิด"
         vehicleButton.TextColor3 = COLORS.green
         vehicleButton.BackgroundColor3 = COLORS.activeGreen
@@ -4209,7 +4423,7 @@ local function updateVehicleButton()
 end
 
 local function updateVehicleBoost(deltaTime)
-    if not vehicleBoostEnabled or not vehicleState.isVehicle
+    if STATE.teleportInProgress or not STATE.vehicleBoostEnabled or not vehicleState.isVehicle
         or not vehicleState.seatPart or not vehicleState.root then
         return
     end
@@ -4221,7 +4435,7 @@ local function updateVehicleBoost(deltaTime)
         return
     end
 
-    if boostPercent <= 0 then
+    if STATE.boostPercent <= 0 then
         return
     end
 
@@ -4245,7 +4459,7 @@ local function updateVehicleBoost(deltaTime)
     local velocity = root.AssemblyLinearVelocity
     local forwardSpeed = velocity:Dot(forward)
     local throttle = getVehicleThrottle()
-    local targetSpeed = vehicleState.baseSpeed * (1 + boostPercent / 100)
+    local targetSpeed = vehicleState.baseSpeed * (1 + STATE.boostPercent / 100)
     local now = os.clock()
 
     if not vehicleState.isDriver and math.abs(throttle) < 0.01 then
@@ -4291,7 +4505,7 @@ local function updateVehicleBoost(deltaTime)
         -- cannot force the remote vehicle to accept it.
         local boostImpulse = math.clamp(
             accelerationAlongTravel * deltaTime
-                * (boostPercent / 100) * 4,
+                * (STATE.boostPercent / 100) * 4,
             0.20,
             1.25
         )
@@ -4350,7 +4564,7 @@ local function updateVehicleBoost(deltaTime)
 end
 
 local function refreshVehicleBoost()
-    if vehicleBoostEnabled and vehicleState.isVehicle then
+    if STATE.vehicleBoostEnabled and vehicleState.isVehicle then
         applyVehicleSeatSettings()
     end
     updateVehicleStatus()
@@ -4358,16 +4572,16 @@ end
 
 local function setBoostPercent(value)
     local snapped = math.floor((value / BOOST_STEP) + 0.5) * BOOST_STEP
-    boostPercent = math.clamp(snapped, MIN_BOOST_PERCENT, MAX_BOOST_PERCENT)
+    STATE.boostPercent = math.clamp(snapped, MIN_BOOST_PERCENT, MAX_BOOST_PERCENT)
     updateBoostSliderUI()
 
-    if vehicleBoostEnabled then
+    if STATE.vehicleBoostEnabled then
         applyVehicleSeatSettings()
     end
     updateVehicleStatus()
 end
 
-local sliderDragging = false
+STATE.sliderDragging = false
 
 local function setBoostFromScreenX(screenX)
     local width = math.max(1, boostTrack.AbsoluteSize.X)
@@ -4379,13 +4593,13 @@ end
 boostTrack.InputBegan:Connect(function(input)
     if input.UserInputType == Enum.UserInputType.MouseButton1
         or input.UserInputType == Enum.UserInputType.Touch then
-        sliderDragging = true
+        STATE.sliderDragging = true
         setBoostFromScreenX(input.Position.X)
     end
 end)
 
-local sliderMoveConnection = UserInputService.InputChanged:Connect(function(input)
-    if sliderDragging and (
+STATE.sliderMoveConnection = UserInputService.InputChanged:Connect(function(input)
+    if STATE.sliderDragging and (
         input.UserInputType == Enum.UserInputType.MouseMovement
         or input.UserInputType == Enum.UserInputType.Touch
     ) then
@@ -4393,18 +4607,18 @@ local sliderMoveConnection = UserInputService.InputChanged:Connect(function(inpu
     end
 end)
 
-local sliderEndConnection = UserInputService.InputEnded:Connect(function(input)
+STATE.sliderEndConnection = UserInputService.InputEnded:Connect(function(input)
     if input.UserInputType == Enum.UserInputType.MouseButton1
         or input.UserInputType == Enum.UserInputType.Touch then
-        sliderDragging = false
+        STATE.sliderDragging = false
     end
 end)
 
 vehicleButton.Activated:Connect(function()
-    vehicleBoostEnabled = not vehicleBoostEnabled
+    STATE.vehicleBoostEnabled = not STATE.vehicleBoostEnabled
     updateVehicleButton()
 
-    if vehicleBoostEnabled then
+    if STATE.vehicleBoostEnabled then
         applyVehicleSeatSettings()
     else
         -- Restore tuning but keep the detected seat and its original values.
@@ -4420,10 +4634,10 @@ local function refreshDetectedSeat(seatPart)
         local oldVehicleModel = vehicleState.model
         local newVehicleModel = seatPart and seatPart:FindFirstAncestorOfClass("Model")
 
-        if noclipEnabled and oldVehicleModel and oldVehicleModel ~= newVehicleModel then
+        if STATE.noclipEnabled and oldVehicleModel and oldVehicleModel ~= newVehicleModel then
             restoreAllNoclip()
         end
-        if onWaterEnabled and oldVehicleModel ~= newVehicleModel then
+        if STATE.onWaterEnabled and oldVehicleModel ~= newVehicleModel then
             restoreAllOnWater()
         end
 
@@ -4433,14 +4647,14 @@ local function refreshDetectedSeat(seatPart)
 
         setDetectedSeat(seatPart)
 
-        if vehicleBoostEnabled and vehicleState.isVehicle then
+        if STATE.vehicleBoostEnabled and vehicleState.isVehicle then
             applyVehicleSeatSettings()
         end
 
-        if noclipEnabled then
+        if STATE.noclipEnabled then
             updateNoclip()
         end
-        if onWaterEnabled then
+        if STATE.onWaterEnabled then
             if not isOnWaterVehicleReady() then
                 setOnWaterEnabled(false)
             else
@@ -4461,19 +4675,19 @@ updateVehicleButton()
 
 --// BUTTON ACTIONS -----------------------------------------------------------
 plusButton.Activated:Connect(function()
-    speedLevel = math.min(speedLevel + 1, MAX_SPEED_LEVEL)
+    STATE.speedLevel = math.min(STATE.speedLevel + 1, MAX_SPEED_LEVEL)
     updateSpeedLabel()
 end)
 
 minusButton.Activated:Connect(function()
-    speedLevel = math.max(speedLevel - 1, MIN_SPEED_LEVEL)
+    STATE.speedLevel = math.max(STATE.speedLevel - 1, MIN_SPEED_LEVEL)
     updateSpeedLabel()
 end)
 
 flyButton.Activated:Connect(toggleFlight)
 
 --// INPUT --------------------------------------------------------------------
-local inputBeganConnection = UserInputService.InputBegan:Connect(function(input, gameProcessed)
+STATE.inputBeganConnection = UserInputService.InputBegan:Connect(function(input, gameProcessed)
     if input.UserInputType ~= Enum.UserInputType.Keyboard then
         return
     end
@@ -4481,30 +4695,30 @@ local inputBeganConnection = UserInputService.InputBegan:Connect(function(input,
         return
     end
 
-    keyState[input.KeyCode] = true
+    STATE.keyState[input.KeyCode] = true
 end)
 
-local inputEndedConnection = UserInputService.InputEnded:Connect(function(input)
+STATE.inputEndedConnection = UserInputService.InputEnded:Connect(function(input)
     if input.UserInputType == Enum.UserInputType.Keyboard then
-        keyState[input.KeyCode] = nil
+        STATE.keyState[input.KeyCode] = nil
     elseif isPressInput(input) then
-        guiAscendHeld = false
-        guiDescendHeld = false
+        STATE.guiAscendHeld = false
+        STATE.guiDescendHeld = false
         upButton.BackgroundColor3 = COLORS.button
         downButton.BackgroundColor3 = COLORS.button
     end
 end)
 
-local focusReleasedConnection = UserInputService.WindowFocusReleased:Connect(clearKeyState)
+STATE.focusReleasedConnection = UserInputService.WindowFocusReleased:Connect(clearKeyState)
 
 --// CHARACTER / VEHICLE DETECTION -------------------------------------------
 local function setCharacter(character)
     stopFlight()
-    if onWaterEnabled then
+    if STATE.onWaterEnabled then
         setOnWaterEnabled(false)
     end
-    if noclipEnabled then
-        if currentCharacter then
+    if STATE.noclipEnabled then
+        if STATE.currentCharacter then
             restoreAllNoclip()
         end
         if vehicleState and vehicleState.model then
@@ -4512,44 +4726,44 @@ local function setCharacter(character)
         end
     end
 
-    if seatedConnection then
-        seatedConnection:Disconnect()
-        seatedConnection = nil
+    if STATE.seatedConnection then
+        STATE.seatedConnection:Disconnect()
+        STATE.seatedConnection = nil
     end
-    if diedConnection then
-        diedConnection:Disconnect()
-        diedConnection = nil
+    if STATE.diedConnection then
+        STATE.diedConnection:Disconnect()
+        STATE.diedConnection = nil
     end
 
     restoreDetectedVehicle()
 
-    currentCharacter = character
-    currentHumanoid = character:WaitForChild("Humanoid", 10)
-    currentRoot = character:WaitForChild("HumanoidRootPart", 10)
+    STATE.currentCharacter = character
+    STATE.currentHumanoid = character:WaitForChild("Humanoid", 10)
+    STATE.currentRoot = character:WaitForChild("HumanoidRootPart", 10)
 
-    if not currentHumanoid or not currentRoot then
-        currentHumanoid = nil
-        currentRoot = nil
+    if not STATE.currentHumanoid or not STATE.currentRoot then
+        STATE.currentHumanoid = nil
+        STATE.currentRoot = nil
         vehicleStatus.Text = "ตัวละครยังไม่พร้อม"
         vehicleStatus.TextColor3 = COLORS.red
         return
     end
 
-    seatedConnection = currentHumanoid.Seated:Connect(function(active, seatPart)
+    STATE.seatedConnection = STATE.currentHumanoid.Seated:Connect(function(active, seatPart)
         if active then
-            refreshDetectedSeat(seatPart or currentHumanoid.SeatPart)
+            refreshDetectedSeat(seatPart or STATE.currentHumanoid.SeatPart)
         else
             refreshDetectedSeat(nil)
         end
     end)
 
-    diedConnection = currentHumanoid.Died:Connect(function()
+    STATE.diedConnection = STATE.currentHumanoid.Died:Connect(function()
         stopFlight()
-        if onWaterEnabled then
+        if STATE.onWaterEnabled then
             setOnWaterEnabled(false)
         end
-        if noclipEnabled then
-            if currentCharacter then
+        if STATE.noclipEnabled then
+            if STATE.currentCharacter then
                 restoreAllNoclip()
             end
             if vehicleState and vehicleState.model then
@@ -4560,21 +4774,21 @@ local function setCharacter(character)
         updateVehicleStatus()
     end)
 
-    refreshDetectedSeat(currentHumanoid.SeatPart)
+    refreshDetectedSeat(STATE.currentHumanoid.SeatPart)
     updateFlyButton()
 end
 
-local characterAddedConnection = player.CharacterAdded:Connect(function(character)
+STATE.characterAddedConnection = player.CharacterAdded:Connect(function(character)
     task.spawn(setCharacter, character)
 end)
 
-local characterRemovingConnection = player.CharacterRemoving:Connect(function(character)
-    if character == currentCharacter then
+STATE.characterRemovingConnection = player.CharacterRemoving:Connect(function(character)
+    if character == STATE.currentCharacter then
         stopFlight()
-        if onWaterEnabled then
+        if STATE.onWaterEnabled then
             setOnWaterEnabled(false)
         end
-        if noclipEnabled then
+        if STATE.noclipEnabled then
             restoreAllNoclip()
             if vehicleState and vehicleState.model then
                 restoreAllNoclip()
@@ -4582,18 +4796,18 @@ local characterRemovingConnection = player.CharacterRemoving:Connect(function(ch
         end
         restoreDetectedVehicle()
 
-        if seatedConnection then
-            seatedConnection:Disconnect()
-            seatedConnection = nil
+        if STATE.seatedConnection then
+            STATE.seatedConnection:Disconnect()
+            STATE.seatedConnection = nil
         end
-        if diedConnection then
-            diedConnection:Disconnect()
-            diedConnection = nil
+        if STATE.diedConnection then
+            STATE.diedConnection:Disconnect()
+            STATE.diedConnection = nil
         end
 
-        currentCharacter = nil
-        currentHumanoid = nil
-        currentRoot = nil
+        STATE.currentCharacter = nil
+        STATE.currentHumanoid = nil
+        STATE.currentRoot = nil
         updateVehicleStatus()
     end
 end)
@@ -4608,11 +4822,11 @@ else
 end
 
 --// VEHICLE MONITOR ----------------------------------------------------------
-local vehicleMonitorConnection = RunService.Heartbeat:Connect(function(deltaTime)
-    if currentHumanoid then
-        local actualSeat = currentHumanoid.SeatPart
+STATE.vehicleMonitorConnection = RunService.Heartbeat:Connect(function(deltaTime)
+    if STATE.currentHumanoid then
+        local actualSeat = STATE.currentHumanoid.SeatPart
 
-        if not actualSeat and currentHumanoid.Sit and vehicleState.seatPart
+        if not actualSeat and STATE.currentHumanoid.Sit and vehicleState.seatPart
             and vehicleState.seatPart.Parent then
             actualSeat = vehicleState.seatPart
         end
@@ -4622,37 +4836,37 @@ local vehicleMonitorConnection = RunService.Heartbeat:Connect(function(deltaTime
         end
     end
 
-    if noclipEnabled then
-        noclipAccumulator += deltaTime
+    if STATE.noclipEnabled then
+        STATE.noclipAccumulator += deltaTime
         local noclipInterval = vehicleState.isVehicle and 0.035 or 0.05
-        if noclipAccumulator >= noclipInterval then
-            noclipAccumulator = 0
+        if STATE.noclipAccumulator >= noclipInterval then
+            STATE.noclipAccumulator = 0
             updateNoclip()
         end
     else
-        noclipAccumulator = 0
+        STATE.noclipAccumulator = 0
     end
 
-    if onWaterEnabled then
+    if STATE.onWaterEnabled then
         if not isOnWaterVehicleReady() then
             setOnWaterEnabled(false)
         else
             updateOnWaterHeight(deltaTime)
             updateOnWaterLock()
-            onWaterAccumulator += deltaTime
-            if onWaterAccumulator >= 0.04 then
-                onWaterAccumulator = 0
+            STATE.onWaterAccumulator += deltaTime
+            if STATE.onWaterAccumulator >= 0.04 then
+                STATE.onWaterAccumulator = 0
                 updateOnWaterCollision()
             end
         end
     else
-        onWaterAccumulator = 0
+        STATE.onWaterAccumulator = 0
     end
 
-    if vehicleBoostEnabled and vehicleState.isVehicle then
-        vehicleSettingsAccumulator += deltaTime
-        if vehicleSettingsAccumulator >= 0.35 then
-            vehicleSettingsAccumulator = 0
+    if STATE.vehicleBoostEnabled and vehicleState.isVehicle then
+        STATE.vehicleSettingsAccumulator += deltaTime
+        if STATE.vehicleSettingsAccumulator >= 0.35 then
+            STATE.vehicleSettingsAccumulator = 0
             applyVehicleSeatSettings()
             updateVehicleStatus()
         end
@@ -4668,7 +4882,7 @@ local vehicleMonitorConnection = RunService.Heartbeat:Connect(function(deltaTime
                 vehicleState.driverHumanoid = currentDriver
                 vehicleState.isDriver =
                     vehicleState.controlSeat == vehicleState.seatPart
-                    or currentDriver == currentHumanoid
+                    or currentDriver == STATE.currentHumanoid
                 vehicleState.lastForwardSpeed = nil
                 vehicleState.lastPassengerBoostAt = 0
                 vehicleState.passengerBoostAttempts = 0
@@ -4682,24 +4896,24 @@ local vehicleMonitorConnection = RunService.Heartbeat:Connect(function(deltaTime
         updateVehicleBoost(deltaTime)
     end
 
-    vehicleStatusAccumulator += deltaTime
-    if vehicleStatusAccumulator >= 0.1 then
-        vehicleStatusAccumulator = 0
+    STATE.vehicleStatusAccumulator += deltaTime
+    if STATE.vehicleStatusAccumulator >= 0.1 then
+        STATE.vehicleStatusAccumulator = 0
         updateVehicleStatus()
     end
 end)
 
 --// CLEANUP ------------------------------------------------------------------
-local cleanedUp = false
+STATE.cleanedUp = false
 
 local function cleanup(fromGui)
-    if cleanedUp then
+    if STATE.cleanedUp then
         return
     end
-    cleanedUp = true
+    STATE.cleanedUp = true
 
     stopFlight()
-    if onWaterEnabled then
+    if STATE.onWaterEnabled then
         setOnWaterEnabled(false)
     end
     restoreDetectedVehicle()
@@ -4707,61 +4921,61 @@ local function cleanup(fromGui)
     restoreAllOnWater()
     clearPlayerMarker()
     friendPanel.Visible = false
-    voicePanel.Visible = false
-    if stopVoiceMonitor then
-        stopVoiceMonitor()
+    STATE.voicePanel.Visible = false
+    if STATE.stopVoiceMonitor then
+        STATE.stopVoiceMonitor()
     end
 
-    if arrowRenderConnection then
-        arrowRenderConnection:Disconnect()
-        arrowRenderConnection = nil
+    if STATE.arrowRenderConnection then
+        STATE.arrowRenderConnection:Disconnect()
+        STATE.arrowRenderConnection = nil
     end
-    if playerAddedConnection then
-        playerAddedConnection:Disconnect()
-        playerAddedConnection = nil
+    if STATE.playerAddedConnection then
+        STATE.playerAddedConnection:Disconnect()
+        STATE.playerAddedConnection = nil
     end
-    if playerRemovingConnection then
-        playerRemovingConnection:Disconnect()
-        playerRemovingConnection = nil
+    if STATE.playerRemovingConnection then
+        STATE.playerRemovingConnection:Disconnect()
+        STATE.playerRemovingConnection = nil
     end
 
-    if vehicleMonitorConnection then
-        vehicleMonitorConnection:Disconnect()
-        vehicleMonitorConnection = nil
+    if STATE.vehicleMonitorConnection then
+        STATE.vehicleMonitorConnection:Disconnect()
+        STATE.vehicleMonitorConnection = nil
     end
-    if sliderMoveConnection then
-        sliderMoveConnection:Disconnect()
-        sliderMoveConnection = nil
+    if STATE.sliderMoveConnection then
+        STATE.sliderMoveConnection:Disconnect()
+        STATE.sliderMoveConnection = nil
     end
-    if sliderEndConnection then
-        sliderEndConnection:Disconnect()
-        sliderEndConnection = nil
+    if STATE.sliderEndConnection then
+        STATE.sliderEndConnection:Disconnect()
+        STATE.sliderEndConnection = nil
     end
-    if dragConnection then
-        dragConnection:Disconnect()
+    if STATE.dragConnection then
+        STATE.dragConnection:Disconnect()
     end
-    if inputBeganConnection then
-        inputBeganConnection:Disconnect()
+    if STATE.inputBeganConnection then
+        STATE.inputBeganConnection:Disconnect()
     end
-    if inputEndedConnection then
-        inputEndedConnection:Disconnect()
+    if STATE.inputEndedConnection then
+        STATE.inputEndedConnection:Disconnect()
     end
-    if focusReleasedConnection then
-        focusReleasedConnection:Disconnect()
+    if STATE.focusReleasedConnection then
+        STATE.focusReleasedConnection:Disconnect()
     end
-    if characterAddedConnection then
-        characterAddedConnection:Disconnect()
+    if STATE.characterAddedConnection then
+        STATE.characterAddedConnection:Disconnect()
     end
-    if characterRemovingConnection then
-        characterRemovingConnection:Disconnect() 
+    if STATE.characterRemovingConnection then
+        STATE.characterRemovingConnection:Disconnect()
     end
-    if seatedConnection then
-        seatedConnection:Disconnect()
-        seatedConnection = nil
+    if STATE.seatedConnection then
+        STATE.seatedConnection:Disconnect()
+        STATE.seatedConnection = nil
     end
-    if diedConnection then
-        diedConnection:Disconnect()
-        diedConnection = nil
+    if STATE.diedConnection then
+        STATE.diedConnection:Disconnect()
+        STATE.diedConnection = nil
     end
 
     if not fromGui and gui.Parent then
