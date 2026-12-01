@@ -1,6 +1,6 @@
 --[[
-    SEAMUWW V22 - GLASS UI + TELEPORT / ระบบบิน / ยานพาหนะ / เครื่องมือ
-    LocalScript ไฟล์เดียว: GUI SeaMuww พร้อมระบบบิน บูสต์รถ ทะลุด้านหน้า OnWater ค้นหาผู้เล่น และตรวจสอบไมโครโฟน
+    SEAMUWW V23 - GLASS UI + UNDERGROUND FRIEND TRAVEL / ระบบบิน / ยานพาหนะ / เครื่องมือ
+    LocalScript ไฟล์เดียว: GUI SeaMuww พร้อมระบบบิน บูสต์รถ ทะลุด้านหน้า OnWater ค้นหาผู้เล่น เดินทางใต้ดินไปหาเพื่อน และตรวจสอบไมโครโฟน
 
     Install in StarterPlayer > StarterPlayerScripts.
 
@@ -1681,11 +1681,77 @@ selectPlayerForMarker = function(targetPlayer)
     closeFriendPanel()
 end
 
+local teleportInProgress = false
+
+local function findTeleportGroundY(position, ignoreList, fallbackY)
+    local params = RaycastParams.new()
+    params.FilterType = Enum.RaycastFilterType.Exclude
+    params.FilterDescendantsInstances = ignoreList or {}
+    params.IgnoreWater = true
+    pcall(function()
+        params.RespectCanCollide = true
+    end)
+
+    local origin = Vector3.new(position.X, position.Y + 3.5, position.Z)
+    local result = workspace:Raycast(origin, Vector3.new(0, -220, 0), params)
+    if result then
+        return result.Position.Y
+    end
+    return fallbackY
+end
+
+local function makeTeleportFacingCFrame(position, direction)
+    local flatDirection = Vector3.new(direction.X, 0, direction.Z)
+    if flatDirection.Magnitude < 0.001 then
+        flatDirection = Vector3.new(0, 0, -1)
+    else
+        flatDirection = flatDirection.Unit
+    end
+    return CFrame.lookAt(position, position + flatDirection, Vector3.yAxis)
+end
+
+local function createTeleportRipple(position, color)
+    local ring = Instance.new("Part")
+    ring.Name = "SeaMuwwTeleportRipple"
+    ring.Shape = Enum.PartType.Cylinder
+    ring.Anchored = true
+    ring.CanCollide = false
+    ring.CanTouch = false
+    pcall(function()
+        ring.CanQuery = false
+    end)
+    ring.Material = Enum.Material.Neon
+    ring.Color = color
+    ring.Transparency = 0.24
+    ring.Size = Vector3.new(0.12, 3.2, 3.2)
+    ring.CFrame = CFrame.new(position) * CFrame.Angles(0, 0, math.rad(90))
+    ring.Parent = workspace
+
+    local rippleTween = TweenService:Create(
+        ring,
+        TweenInfo.new(0.72, Enum.EasingStyle.Quart, Enum.EasingDirection.Out),
+        {
+            Size = Vector3.new(0.12, 10, 10),
+            Transparency = 1,
+        }
+    )
+    rippleTween:Play()
+    task.delay(0.85, function()
+        if ring and ring.Parent then
+            ring:Destroy()
+        end
+    end)
+end
+
 local function teleportToPlayer(targetPlayer)
     local function showTeleportError(message)
         friendPanelHint.Text = message
         friendPanelHint.TextColor3 = COLORS.red
         return false
+    end
+
+    if teleportInProgress then
+        return showTeleportError("กำลังเดินทางอยู่ รอสักครู่")
     end
 
     if not targetPlayer or targetPlayer == player or targetPlayer.Parent ~= Players then
@@ -1714,36 +1780,307 @@ local function teleportToPlayer(targetPlayer)
         return showTeleportError("ตัวละครของคุณยังไม่พร้อม")
     end
     if humanoid.Health <= 0 then
-        return showTeleportError("รอเกิดใหม่ก่อนจึงวาปได้")
+        return showTeleportError("รอเกิดใหม่ก่อนเริ่มเดินทาง")
     end
     if humanoid.SeatPart then
-        return showTeleportError("ลงจากรถก่อนจึงวาปได้")
+        return showTeleportError("ลงจากรถก่อนเริ่มเดินทาง")
+    end
+    if root.Anchored then
+        return showTeleportError("ตัวละครถูกล็อกตำแหน่งอยู่")
     end
 
     if flight.active then
         stopFlight()
     end
 
-    -- Place the character a few studs behind the selected player,
-    -- facing toward them to avoid spawning directly inside their body.
-    local offset = targetRoot.CFrame * CFrame.new(0, 0, 4)
-    local destination = CFrame.lookAt(offset.Position, targetRoot.Position)
+    teleportInProgress = true
+    friendPanelHint.Text = "กำลังเตรียมตัว..."
+    friendPanelHint.TextColor3 = COLORS.cyan
 
-    local ok = pcall(function()
-        character:PivotTo(destination)
-        local movedRoot = character:FindFirstChild("HumanoidRootPart")
-            or character.PrimaryPart
-        if movedRoot and movedRoot:IsA("BasePart") then
-            movedRoot.AssemblyLinearVelocity = Vector3.zero
-            movedRoot.AssemblyAngularVelocity = Vector3.zero
+    local originalPlatformStand = humanoid.PlatformStand
+    local originalAutoRotate = humanoid.AutoRotate
+    local originalWalkSpeed = humanoid.WalkSpeed
+    local originalJumpPower = humanoid.JumpPower
+    local originalJumpHeight = humanoid.JumpHeight
+    local originalCollisions = {}
+    local activeTween = nil
+    local heightOffset = math.clamp(humanoid.HipHeight + (root.Size.Y * 0.5), 2.5, 5)
+    local undergroundDepth = 10
+    local originalRootCFrame = root.CFrame
+
+    local function transitIsValid()
+        return player.Parent == Players
+            and targetPlayer.Parent == Players
+            and player.Character == character
+            and targetPlayer.Character == targetCharacter
+            and character.Parent ~= nil
+            and humanoid.Parent ~= nil
+            and humanoid.Health > 0
+            and root.Parent ~= nil
+            and targetCharacter.Parent ~= nil
+            and targetHumanoid.Parent ~= nil
+            and targetHumanoid.Health > 0
+            and targetRoot.Parent ~= nil
+    end
+
+    local function moveRootTo(destinationCFrame, duration, easingStyle, easingDirection)
+        if not transitIsValid() then
+            return false
+        end
+
+        local completed = false
+        local ok = pcall(function()
+            local tween = TweenService:Create(
+                root,
+                TweenInfo.new(duration, easingStyle, easingDirection),
+                {CFrame = destinationCFrame}
+            )
+            activeTween = tween
+            tween:Play()
+            local playbackState = tween.Completed:Wait()
+            if activeTween == tween then
+                activeTween = nil
+            end
+            completed = playbackState == Enum.PlaybackState.Completed
+        end)
+
+        return ok and completed and transitIsValid()
+    end
+
+    local function getCurrentLanding()
+        if not transitIsValid() then
+            return nil
+        end
+
+        local liveTargetRoot = targetCharacter:FindFirstChild("HumanoidRootPart")
+            or targetCharacter.PrimaryPart
+        if not liveTargetRoot or not liveTargetRoot:IsA("BasePart") then
+            return nil
+        end
+
+        local offsetPosition = (liveTargetRoot.CFrame * CFrame.new(0, 0, 4)).Position
+        local groundY = findTeleportGroundY(
+            offsetPosition,
+            {character, targetCharacter},
+            liveTargetRoot.Position.Y - heightOffset
+        )
+        local landingPosition = Vector3.new(
+            offsetPosition.X,
+            groundY + heightOffset,
+            offsetPosition.Z
+        )
+        return liveTargetRoot, landingPosition, groundY
+    end
+
+    local function restoreTransitState(completedSuccessfully)
+        if activeTween then
+            pcall(function()
+                activeTween:Cancel()
+            end)
+            activeTween = nil
+        end
+
+        if not completedSuccessfully and root and root.Parent then
+            pcall(function()
+                root.CFrame = originalRootCFrame
+            end)
+        end
+
+        for part, wasCollidable in pairs(originalCollisions) do
+            if part and part.Parent then
+                pcall(function()
+                    part.CanCollide = wasCollidable
+                end)
+            end
+        end
+        table.clear(originalCollisions)
+
+        if humanoid and humanoid.Parent then
+            pcall(function()
+                humanoid.PlatformStand = originalPlatformStand
+                humanoid.AutoRotate = originalAutoRotate
+                humanoid.WalkSpeed = originalWalkSpeed
+                humanoid.JumpPower = originalJumpPower
+                humanoid.JumpHeight = originalJumpHeight
+                if humanoid.Health > 0 and originalPlatformStand == false then
+                    humanoid:ChangeState(Enum.HumanoidStateType.GettingUp)
+                end
+            end)
+        end
+
+        if root and root.Parent then
+            pcall(function()
+                root.AssemblyLinearVelocity = Vector3.zero
+                root.AssemblyAngularVelocity = Vector3.zero
+            end)
+        end
+
+        teleportInProgress = false
+    end
+
+    local succeeded, failureReason = pcall(function()
+        -- Disable only this character's collisions for the short underground transit.
+        for _, descendant in ipairs(character:GetDescendants()) do
+            if descendant:IsA("BasePart") then
+                originalCollisions[descendant] = descendant.CanCollide
+                pcall(function()
+                    descendant.CanCollide = false
+                end)
+            end
+        end
+
+        humanoid.PlatformStand = true
+        humanoid.AutoRotate = false
+        humanoid.WalkSpeed = 0
+        humanoid.JumpPower = 0
+        humanoid.JumpHeight = 0
+        humanoid:ChangeState(Enum.HumanoidStateType.Physics)
+
+        pcall(function()
+            root.AssemblyLinearVelocity = Vector3.zero
+            root.AssemblyAngularVelocity = Vector3.zero
+        end)
+
+        local startGroundY = findTeleportGroundY(
+            root.Position,
+            {character},
+            root.Position.Y - heightOffset
+        )
+        local startUnderPosition = Vector3.new(
+            root.Position.X,
+            startGroundY - undergroundDepth,
+            root.Position.Z
+        )
+        local startUnderCFrame = CFrame.new(startUnderPosition) * root.CFrame.Rotation
+
+        local landingTargetRoot, landingPosition, landingGroundY = getCurrentLanding()
+        if not landingTargetRoot or not landingPosition then
+            error("ผู้เล่นเปลี่ยนตำแหน่งหรือไม่มีพื้นรองรับ")
+        end
+
+        createTeleportRipple(
+            Vector3.new(root.Position.X, startGroundY + 0.06, root.Position.Z),
+            COLORS.purple
+        )
+
+        friendPanelHint.Text = "กำลังจมลงใต้ดิน..."
+        friendPanelHint.TextColor3 = COLORS.purple
+
+        local descendDistance = (root.Position - startUnderPosition).Magnitude
+        local descendDuration = math.clamp(descendDistance / 28, 0.55, 2.4)
+        if not moveRootTo(
+            startUnderCFrame,
+            descendDuration,
+            Enum.EasingStyle.Quint,
+            Enum.EasingDirection.In
+        ) then
+            error("การเคลื่อนที่ถูกขัดจังหวะ")
+        end
+
+        friendPanelHint.Text = "กำลังเคลื่อนที่ไปหา " .. targetPlayer.DisplayName .. "..."
+        friendPanelHint.TextColor3 = COLORS.cyan
+
+        local startPosition = startUnderPosition
+        local endUnderPosition = Vector3.new(
+            landingPosition.X,
+            landingGroundY - undergroundDepth,
+            landingPosition.Z
+        )
+        local horizontalDistance = (
+            Vector3.new(endUnderPosition.X, 0, endUnderPosition.Z)
+            - Vector3.new(startPosition.X, 0, startPosition.Z)
+        ).Magnitude
+        local segmentCount = math.clamp(math.ceil(horizontalDistance / 45), 1, 16)
+        local travelDuration = math.clamp(horizontalDistance / 48, 0.85, 12)
+        local previousPosition = startPosition
+
+        for index = 1, segmentCount do
+            local alpha = index / segmentCount
+            local x = startPosition.X + (endUnderPosition.X - startPosition.X) * alpha
+            local z = startPosition.Z + (endUnderPosition.Z - startPosition.Z) * alpha
+            local expectedGroundY = startGroundY
+                + (landingGroundY - startGroundY) * alpha
+            local sampleGroundY = findTeleportGroundY(
+                Vector3.new(x, expectedGroundY, z),
+                {character, targetCharacter},
+                expectedGroundY
+            )
+            local wave = math.sin(alpha * math.pi) * 1.1
+            local waypoint = Vector3.new(x, sampleGroundY - undergroundDepth - wave, z)
+            local travelDirection = waypoint - previousPosition
+            local waypointCFrame = makeTeleportFacingCFrame(waypoint, travelDirection)
+
+            if not moveRootTo(
+                waypointCFrame,
+                travelDuration / segmentCount,
+                Enum.EasingStyle.Sine,
+                Enum.EasingDirection.InOut
+            ) then
+                error("การเดินทางถูกขัดจังหวะ")
+            end
+            previousPosition = waypoint
+        end
+
+        -- Recheck the target before emerging so the player does not appear
+        -- at an outdated position if the selected player moved during transit.
+        local latestTargetRoot, latestLandingPosition, latestGroundY = getCurrentLanding()
+        if not latestTargetRoot or not latestLandingPosition then
+            error("ไม่พบตำแหน่งผู้เล่นปลายทาง")
+        end
+
+        local latestUnderPosition = Vector3.new(
+            latestLandingPosition.X,
+            latestGroundY - undergroundDepth,
+            latestLandingPosition.Z
+        )
+        local adjustmentDistance = (root.Position - latestUnderPosition).Magnitude
+        if adjustmentDistance > 1.5 then
+            local adjustmentDirection = latestUnderPosition - root.Position
+            if not moveRootTo(
+                makeTeleportFacingCFrame(latestUnderPosition, adjustmentDirection),
+                math.clamp(adjustmentDistance / 42, 0.35, 1.5),
+                Enum.EasingStyle.Quad,
+                Enum.EasingDirection.InOut
+            ) then
+                error("ปรับตำแหน่งปลายทางไม่สำเร็จ")
+            end
+        end
+
+        friendPanelHint.Text = "กำลังขึ้นจากพื้น..."
+        friendPanelHint.TextColor3 = COLORS.cyan
+        createTeleportRipple(
+            Vector3.new(
+                latestLandingPosition.X,
+                latestGroundY + 0.06,
+                latestLandingPosition.Z
+            ),
+            COLORS.cyan
+        )
+
+        local faceDirection = latestTargetRoot.Position - latestLandingPosition
+        local emergeCFrame = makeTeleportFacingCFrame(latestLandingPosition, faceDirection)
+        if not moveRootTo(
+            emergeCFrame,
+            0.95,
+            Enum.EasingStyle.Quart,
+            Enum.EasingDirection.Out
+        ) then
+            error("ขึ้นจากพื้นไม่สำเร็จ")
         end
     end)
 
-    if not ok then
-        return showTeleportError("วาปไม่สำเร็จ ลองอีกครั้ง")
+    restoreTransitState(succeeded)
+
+    if not succeeded then
+        local stillHere = targetPlayer.Parent == Players
+            and targetPlayer.Character == targetCharacter
+        if not stillHere then
+            return showTeleportError("ผู้เล่นออกจากเกมหรือเกิดใหม่ระหว่างทาง")
+        end
+        return showTeleportError("เดินทางไม่สำเร็จ เซิร์ฟเวอร์อาจดึงตำแหน่งกลับ")
     end
 
-    friendPanelHint.Text = "วาปไปหา " .. targetPlayer.DisplayName .. " แล้ว"
+    friendPanelHint.Text = "ขึ้นมาหา " .. targetPlayer.DisplayName .. " แล้ว"
     friendPanelHint.TextColor3 = COLORS.green
     return true
 end
