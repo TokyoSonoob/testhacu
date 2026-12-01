@@ -1,5 +1,5 @@
 --[[
-    SEAMUWW V28 - GLASS UI + VEHICLE-ONLY SKY TRAVEL / ระบบบิน / ยานพาหนะ / เครื่องมือ
+    SEAMUWW V29 - GLASS UI + LIVE VEHICLE COORDINATES / ระบบบิน / ยานพาหนะ / เครื่องมือ
     LocalScript ไฟล์เดียว: GUI SeaMuww พร้อมระบบบิน บูสต์รถ ทะลุด้านหน้า OnWater ค้นหาผู้เล่น และเดินทางบนฟ้าด้วยรถเท่านั้น ความเร็วคงที่ 200 กม./ชม. ไม่มีเอฟเฟกต์ และไม่ล็อกสถานะ Humanoid พร้อมตรวจสอบไมโครโฟน
 
     Install in StarterPlayer > StarterPlayerScripts.
@@ -617,7 +617,7 @@ vehicleSpeedStatus.BorderSizePixel = 0
 vehicleSpeedStatus.Position = UDim2.fromOffset(24, 217)
 vehicleSpeedStatus.Size = UDim2.fromOffset(292, 40)
 vehicleSpeedStatus.Font = Enum.Font.GothamMedium
-vehicleSpeedStatus.Text = "ปัจจุบัน: -- สตัด/วิ  |  -- กม./ชม.\nสูงสุด: -- สตัด/วิ  |  -- กม./ชม."
+vehicleSpeedStatus.Text = "ปัจจุบัน: -- สตัด/วิ  |  -- กม./ชม.\nสูงสุด: -- สตัด/วิ  |  -- กม./ชม.\nพิกัดรถ: X --  |  Y --  |  Z --"
 vehicleSpeedStatus.TextColor3 = COLORS.text
 vehicleSpeedStatus.TextSize = 8
 vehicleSpeedStatus.TextXAlignment = Enum.TextXAlignment.Left
@@ -4327,7 +4327,7 @@ local function updateVehicleSpeedReadout()
 
     if not seatPart or not seatPart.Parent or not vehicleState.isVehicle
         or not root or not root.Parent then
-        vehicleSpeedStatus.Text = "ปัจจุบัน: -- สตัด/วิ  |  -- กม./ชม.\nสูงสุด: -- สตัด/วิ  |  -- กม./ชม."
+        vehicleSpeedStatus.Text = "ปัจจุบัน: -- สตัด/วิ  |  -- กม./ชม.\nสูงสุด: -- สตัด/วิ  |  -- กม./ชม.\nพิกัดรถ: X --  |  Y --  |  Z --"
         vehicleSpeedStatus.TextColor3 = COLORS.muted
         return
     end
@@ -4340,12 +4340,15 @@ local function updateVehicleSpeedReadout()
     vehicleState.lastSpeed = actualSpeed
 
     vehicleSpeedStatus.Text = string.format(
-        "ปัจจุบัน: %.1f สตัด/วิ | %.1f กม./ชม.\nสูงสุด: %s%.1f สตัด/วิ | %.1f กม./ชม.",
+        "ปัจจุบัน: %.1f สตัด/วิ | %.1f กม./ชม.\nสูงสุด: %s%.1f สตัด/วิ | %.1f กม./ชม.\nพิกัดรถ: X %.1f | Y %.1f | Z %.1f",
         actualSpeed,
         actualSpeed * STUDS_PER_SECOND_TO_KMH,
         estimatedMark,
         calculatedMax,
-        calculatedMax * STUDS_PER_SECOND_TO_KMH
+        calculatedMax * STUDS_PER_SECOND_TO_KMH,
+        root.Position.X,
+        root.Position.Y,
+        root.Position.Z
     )
     vehicleSpeedStatus.TextColor3 =
         STATE.vehicleBoostEnabled and COLORS.green or COLORS.text
