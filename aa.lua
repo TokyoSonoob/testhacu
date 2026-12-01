@@ -1,6 +1,6 @@
 --[[
-    SEAMUWW V20 - ระบบบิน / ยานพาหนะ /   เครื่องมือ
-    LocalScript ไฟล์เดียว: GUI SeaMuww เวอร์ชันตกแต่งใหม่ พร้อมเงา แอนิเมชัน และโทนดำ-ม่วง-ฟ้า
+    SEAMUWW V21 - ระบบบิน / ยานพาหนะ / เครื่องมือ
+    LocalScript ไฟล์เดียว: GUI SeaMuww เวอร์ชันแก้บั๊ก พร้อมเงา แอนิเมชัน และโทนดำ-ม่วง-ฟ้า
 
     Install in StarterPlayer > StarterPlayerScripts.
 
@@ -84,6 +84,147 @@ local COLORS = {
     glowBlue = Color3.fromRGB(73, 175, 255),
 }
 
+local function addCorner(object, radius)
+    local corner = Instance.new("UICorner")
+    corner.CornerRadius = UDim.new(0, radius or 9)
+    corner.Parent = object
+    return corner
+end
+
+local function addStroke(object, color, transparency)
+    local stroke = Instance.new("UIStroke")
+    stroke.Color = color or COLORS.purple
+    stroke.Thickness = 1
+    stroke.Transparency = transparency or 0.45
+    stroke.Parent = object
+    return stroke
+end
+
+local function addGradient(object, colorA, colorB, rotation)
+    local gradient = Instance.new("UIGradient")
+    gradient.Color = ColorSequence.new(
+        colorA or COLORS.panelTop,
+        colorB or COLORS.panel
+    )
+    gradient.Rotation = rotation or 90
+    gradient.Parent = object
+    return gradient
+end
+
+local function addSoftGlow(object, color, transparency)
+    local stroke = Instance.new("UIStroke")
+    stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+    stroke.Thickness = 2
+    stroke.Color = color or COLORS.glowPurple
+    stroke.Transparency = transparency or 0.84
+    stroke.Parent = object
+    return stroke
+end
+
+local function addShadow(object, parent, config)
+    config = config or {}
+
+    local shadow = Instance.new("Frame")
+    shadow.Name = object.Name .. "_Shadow"
+    shadow.AnchorPoint = object.AnchorPoint
+    shadow.BackgroundColor3 = config.color or COLORS.shadow
+    shadow.BackgroundTransparency = config.transparency or 0.64
+    shadow.BorderSizePixel = 0
+    shadow.ZIndex = math.max((object.ZIndex or 1) - 1, 1)
+    shadow.Parent = parent or object.Parent
+    addCorner(shadow, config.radius or 12)
+
+    local shadowGradient = Instance.new("UIGradient")
+    shadowGradient.Color = ColorSequence.new(
+        config.color or COLORS.shadow,
+        config.color or COLORS.shadow
+    )
+    shadowGradient.Transparency = NumberSequence.new({
+        NumberSequenceKeypoint.new(0, 0.08),
+        NumberSequenceKeypoint.new(1, 0.34),
+    })
+    shadowGradient.Rotation = config.rotation or 90
+    shadowGradient.Parent = shadow
+
+    local offset = config.offset or Vector2.new(0, 8)
+    local expand = config.expand or Vector2.new(10, 10)
+
+    local function sync()
+        if not shadow.Parent then
+            return
+        end
+        shadow.AnchorPoint = object.AnchorPoint
+        shadow.Position = object.Position + UDim2.fromOffset(offset.X, offset.Y)
+        shadow.Size = object.Size + UDim2.fromOffset(expand.X, expand.Y)
+        shadow.Visible = object.Visible
+        shadow.ZIndex = math.max((object.ZIndex or 1) - 1, 1)
+    end
+
+    sync()
+
+    object:GetPropertyChangedSignal("Position"):Connect(sync)
+    object:GetPropertyChangedSignal("Size"):Connect(sync)
+    object:GetPropertyChangedSignal("Visible"):Connect(sync)
+    object:GetPropertyChangedSignal("ZIndex"):Connect(sync)
+    object:GetPropertyChangedSignal("AnchorPoint"):Connect(sync)
+    object.AncestryChanged:Connect(function(_, newParent)
+        if not newParent and shadow.Parent then
+            shadow:Destroy()
+        end
+    end)
+
+    return shadow, sync
+end
+
+local popupScales = setmetatable({}, {__mode = "k"})
+
+local function getPopupScale(panel)
+    local scale = popupScales[panel]
+    if scale and scale.Parent then
+        return scale
+    end
+
+    scale = Instance.new("UIScale")
+    scale.Scale = 1
+    scale.Parent = panel
+    popupScales[panel] = scale
+    return scale
+end
+
+local function animatePopup(panel, show, onComplete)
+    local scale = getPopupScale(panel)
+
+    if show then
+        panel.Visible = true
+        scale.Scale = 0.92
+        local tween = TweenService:Create(
+            scale,
+            TweenInfo.new(0.18, Enum.EasingStyle.Back, Enum.EasingDirection.Out),
+            {Scale = 1}
+        )
+        tween:Play()
+        if onComplete then
+            onComplete()
+        end
+    else
+        local tween = TweenService:Create(
+            scale,
+            TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.In),
+            {Scale = 0.95}
+        )
+        tween:Play()
+        tween.Completed:Once(function()
+            if panel.Parent then
+                panel.Visible = false
+                scale.Scale = 1
+            end
+            if onComplete then
+                onComplete()
+            end
+        end)
+    end
+end
+
 --// GUI ----------------------------------------------------------------------
 local gui = Instance.new("ScreenGui")
 gui.Name = "SeaMuwwGui"
@@ -96,6 +237,7 @@ gui.Parent = playerGui
 local frame = Instance.new("Frame")
 frame.Name = "MainFrame"
 frame.Active = true
+frame.ZIndex = 2
 frame.BackgroundColor3 = COLORS.panel
 frame.BorderSizePixel = 0
 frame.Position = UDim2.new(0.08, 0, 0.30, 0)
@@ -272,147 +414,6 @@ body.BackgroundTransparency = 1
 body.Position = UDim2.fromOffset(0, 43)
 body.Size = UDim2.new(1, 0, 1, -43)
 body.Parent = frame
-
-local function addCorner(object, radius)
-    local corner = Instance.new("UICorner")
-    corner.CornerRadius = UDim.new(0, radius or 9)
-    corner.Parent = object
-    return corner
-end
-
-local function addStroke(object, color, transparency)
-    local stroke = Instance.new("UIStroke")
-    stroke.Color = color or COLORS.purple
-    stroke.Thickness = 1
-    stroke.Transparency = transparency or 0.45
-    stroke.Parent = object
-    return stroke
-end
-
-local function addGradient(object, colorA, colorB, rotation)
-    local gradient = Instance.new("UIGradient")
-    gradient.Color = ColorSequence.new(
-        colorA or COLORS.panelTop,
-        colorB or COLORS.panel
-    )
-    gradient.Rotation = rotation or 90
-    gradient.Parent = object
-    return gradient
-end
-
-local function addSoftGlow(object, color, transparency)
-    local stroke = Instance.new("UIStroke")
-    stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-    stroke.Thickness = 2
-    stroke.Color = color or COLORS.glowPurple
-    stroke.Transparency = transparency or 0.84
-    stroke.Parent = object
-    return stroke
-end
-
-local function addShadow(object, parent, config)
-    config = config or {}
-
-    local shadow = Instance.new("Frame")
-    shadow.Name = object.Name .. "_Shadow"
-    shadow.AnchorPoint = object.AnchorPoint
-    shadow.BackgroundColor3 = config.color or COLORS.shadow
-    shadow.BackgroundTransparency = config.transparency or 0.64
-    shadow.BorderSizePixel = 0
-    shadow.ZIndex = math.max((object.ZIndex or 1) - 1, 0)
-    shadow.Parent = parent or object.Parent
-    addCorner(shadow, config.radius or 12)
-
-    local shadowGradient = Instance.new("UIGradient")
-    shadowGradient.Color = ColorSequence.new(
-        config.color or COLORS.shadow,
-        config.color or COLORS.shadow
-    )
-    shadowGradient.Transparency = NumberSequence.new({
-        NumberSequenceKeypoint.new(0, 0.08),
-        NumberSequenceKeypoint.new(1, 0.34),
-    })
-    shadowGradient.Rotation = config.rotation or 90
-    shadowGradient.Parent = shadow
-
-    local offset = config.offset or Vector2.new(0, 8)
-    local expand = config.expand or Vector2.new(10, 10)
-
-    local function sync()
-        if not shadow.Parent then
-            return
-        end
-        shadow.AnchorPoint = object.AnchorPoint
-        shadow.Position = object.Position + UDim2.fromOffset(offset.X, offset.Y)
-        shadow.Size = object.Size + UDim2.fromOffset(expand.X, expand.Y)
-        shadow.Visible = object.Visible
-        shadow.ZIndex = math.max((object.ZIndex or 1) - 1, 0)
-    end
-
-    sync()
-
-    object:GetPropertyChangedSignal("Position"):Connect(sync)
-    object:GetPropertyChangedSignal("Size"):Connect(sync)
-    object:GetPropertyChangedSignal("Visible"):Connect(sync)
-    object:GetPropertyChangedSignal("ZIndex"):Connect(sync)
-    object:GetPropertyChangedSignal("AnchorPoint"):Connect(sync)
-    object.AncestryChanged:Connect(function(_, newParent)
-        if not newParent and shadow.Parent then
-            shadow:Destroy()
-        end
-    end)
-
-    return shadow, sync
-end
-
-local popupScales = setmetatable({}, {__mode = "k"})
-
-local function getPopupScale(panel)
-    local scale = popupScales[panel]
-    if scale and scale.Parent then
-        return scale
-    end
-
-    scale = Instance.new("UIScale")
-    scale.Scale = 1
-    scale.Parent = panel
-    popupScales[panel] = scale
-    return scale
-end
-
-local function animatePopup(panel, show, onComplete)
-    local scale = getPopupScale(panel)
-
-    if show then
-        panel.Visible = true
-        scale.Scale = 0.92
-        local tween = TweenService:Create(
-            scale,
-            TweenInfo.new(0.18, Enum.EasingStyle.Back, Enum.EasingDirection.Out),
-            {Scale = 1}
-        )
-        tween:Play()
-        if onComplete then
-            onComplete()
-        end
-    else
-        local tween = TweenService:Create(
-            scale,
-            TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.In),
-            {Scale = 0.95}
-        )
-        tween:Play()
-        tween.Completed:Once(function()
-            if panel.Parent then
-                panel.Visible = false
-                scale.Scale = 1
-            end
-            if onComplete then
-                onComplete()
-            end
-        end)
-    end
-end
 
 local function makeButton(name, text, position, size, background)
     local button = Instance.new("TextButton")
