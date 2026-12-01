@@ -1,5 +1,5 @@
 --[[
-    SEAMUWW V21 - GLASS UI / ระบบบิน / ยานพาหนะ / เครื่องมือ
+    SEAMUWW V22 - GLASS UI + TELEPORT / ระบบบิน / ยานพาหนะ / เครื่องมือ
     LocalScript ไฟล์เดียว: GUI SeaMuww พร้อมระบบบิน บูสต์รถ ทะลุด้านหน้า OnWater ค้นหาผู้เล่น และตรวจสอบไมโครโฟน
 
     Install in StarterPlayer > StarterPlayerScripts.
@@ -362,7 +362,7 @@ do
     end
 
     makeCard("FlightCard", UDim2.fromOffset(12, 10), UDim2.fromOffset(316, 142))
-    makeCard("VehicleCard", UDim2.fromOffset(12, 160), UDim2.fromOffset(316, 260))
+    makeCard("VehicleCard", UDim2.fromOffset(12, 160), UDim2.fromOffset(316, 266))
     makeCard("ToolsCard", UDim2.fromOffset(12, 428), UDim2.fromOffset(316, 44))
 end
 
@@ -732,11 +732,47 @@ onWaterButton.TextSize = 9
 
 local friendButton = makeButton(
     "FindFriend",
-    "ผู้เล่น",
+    "ค้นหาผู้เล่น",
     UDim2.fromOffset(174, 354),
     UDim2.fromOffset(142, 34),
     COLORS.button
 )
+
+local teleportFriendButton = makeButton(
+    "TeleportFriend",
+    "วาปไปหาเพื่อน",
+    UDim2.fromOffset(24, 394),
+    UDim2.fromOffset(292, 30),
+    COLORS.activeBlue
+)
+teleportFriendButton.TextSize = 10
+
+do
+    local teleportGradient = Instance.new("UIGradient")
+    teleportGradient.Color = ColorSequence.new({
+        ColorSequenceKeypoint.new(0, COLORS.purpleDark),
+        ColorSequenceKeypoint.new(0.52, COLORS.purple),
+        ColorSequenceKeypoint.new(1, COLORS.blue),
+    })
+    teleportGradient.Rotation = 0
+    teleportGradient.Offset = Vector2.new(-0.45, 0)
+    teleportGradient.Parent = teleportFriendButton
+
+    TweenService:Create(
+        teleportGradient,
+        TweenInfo.new(2.8, Enum.EasingStyle.Linear, Enum.EasingDirection.InOut, -1, false),
+        {Offset = Vector2.new(0.45, 0)}
+    ):Play()
+
+    local teleportStroke = teleportFriendButton:FindFirstChildOfClass("UIStroke")
+    if teleportStroke then
+        TweenService:Create(
+            teleportStroke,
+            TweenInfo.new(1.15, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true),
+            {Transparency = 0.18, Thickness = 1.9}
+        ):Play()
+    end
+end
 
 local voiceMonitorButton = makeButton(
     "VoiceMonitor",
@@ -1614,6 +1650,7 @@ end
 local selectedPlayer = nil
 local friendRows = {}
 local friendStatusCache = {}
+local friendPanelMode = "marker"
 
 local function clearPlayerMarker()
     selectedPlayer = nil
@@ -1642,6 +1679,73 @@ selectPlayerForMarker = function(targetPlayer)
     markerFrame.Visible = true
     markerInfo.Text = targetPlayer.DisplayName .. "\nกำลังค้นหาตำแหน่ง..."
     closeFriendPanel()
+end
+
+local function teleportToPlayer(targetPlayer)
+    local function showTeleportError(message)
+        friendPanelHint.Text = message
+        friendPanelHint.TextColor3 = COLORS.red
+        return false
+    end
+
+    if not targetPlayer or targetPlayer == player or targetPlayer.Parent ~= Players then
+        return showTeleportError("ไม่พบผู้เล่นที่เลือก")
+    end
+
+    local targetCharacter = targetPlayer.Character
+    local targetHumanoid = targetCharacter and targetCharacter:FindFirstChildOfClass("Humanoid")
+    local targetRoot = targetCharacter and (
+        targetCharacter:FindFirstChild("HumanoidRootPart")
+        or targetCharacter.PrimaryPart
+    )
+    if not targetHumanoid or targetHumanoid.Health <= 0
+        or not targetRoot or not targetRoot:IsA("BasePart") then
+        return showTeleportError("ผู้เล่นยังไม่มีตัวละคร")
+    end
+
+    local character = player.Character
+    local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+    local root = character and (
+        character:FindFirstChild("HumanoidRootPart")
+        or character.PrimaryPart
+    )
+
+    if not character or not humanoid or not root or not root:IsA("BasePart") then
+        return showTeleportError("ตัวละครของคุณยังไม่พร้อม")
+    end
+    if humanoid.Health <= 0 then
+        return showTeleportError("รอเกิดใหม่ก่อนจึงวาปได้")
+    end
+    if humanoid.SeatPart then
+        return showTeleportError("ลงจากรถก่อนจึงวาปได้")
+    end
+
+    if flight.active then
+        stopFlight()
+    end
+
+    -- Place the character a few studs behind the selected player,
+    -- facing toward them to avoid spawning directly inside their body.
+    local offset = targetRoot.CFrame * CFrame.new(0, 0, 4)
+    local destination = CFrame.lookAt(offset.Position, targetRoot.Position)
+
+    local ok = pcall(function()
+        character:PivotTo(destination)
+        local movedRoot = character:FindFirstChild("HumanoidRootPart")
+            or character.PrimaryPart
+        if movedRoot and movedRoot:IsA("BasePart") then
+            movedRoot.AssemblyLinearVelocity = Vector3.zero
+            movedRoot.AssemblyAngularVelocity = Vector3.zero
+        end
+    end)
+
+    if not ok then
+        return showTeleportError("วาปไม่สำเร็จ ลองอีกครั้ง")
+    end
+
+    friendPanelHint.Text = "วาปไปหา " .. targetPlayer.DisplayName .. " แล้ว"
+    friendPanelHint.TextColor3 = COLORS.green
+    return true
 end
 
 --// VOICE MONITOR -------------------------------------------------------------
@@ -2284,7 +2388,11 @@ local function refreshFriendList()
         rowPadding.Parent = row
 
         row.Activated:Connect(function()
-            selectPlayerForMarker(otherPlayer)
+            if friendPanelMode == "teleport" then
+                teleportToPlayer(otherPlayer)
+            else
+                selectPlayerForMarker(otherPlayer)
+            end
         end)
 
         if friendStatus == nil then
@@ -2311,17 +2419,38 @@ local function refreshFriendList()
     end
 end
 
-friendButton.Activated:Connect(function()
-    if friendPanel.Visible then
+local function openFriendPanel(mode)
+    if friendPanel.Visible and friendPanelMode == mode then
         closeFriendPanel()
-    else
-        friendPanel.Visible = true
-        voicePanel.Visible = false
-        if stopVoiceMonitor then stopVoiceMonitor() end
-        body.Visible = false
-        friendSearchBox:ReleaseFocus()
-        refreshFriendList()
+        return
     end
+
+    friendPanelMode = mode
+    if mode == "teleport" then
+        friendHeader.Text = "วาปไปหาเพื่อน"
+        friendPanelHint.Text = "แตะชื่อเพื่อวาปไปอยู่ใกล้ผู้เล่น"
+        clearMarkerButton.Visible = false
+    else
+        friendHeader.Text = "ค้นหาผู้เล่น"
+        friendPanelHint.Text = "แตะชื่อเพื่อปักหมุด"
+        clearMarkerButton.Visible = true
+    end
+    friendPanelHint.TextColor3 = COLORS.muted
+
+    friendPanel.Visible = true
+    voicePanel.Visible = false
+    if stopVoiceMonitor then stopVoiceMonitor() end
+    body.Visible = false
+    friendSearchBox:ReleaseFocus()
+    refreshFriendList()
+end
+
+friendButton.Activated:Connect(function()
+    openFriendPanel("marker")
+end)
+
+teleportFriendButton.Activated:Connect(function()
+    openFriendPanel("teleport")
 end)
 
 friendCloseButton.Activated:Connect(closeFriendPanel)
