@@ -1,8 +1,14 @@
 --[[
-    SEAMUWW V24 - GLASS UI + DEEP UNDERGROUND STEALTH TRAVEL / ระบบบิน / ยานพาหนะ / เครื่องมือ
-    LocalScript ไฟล์เดียว: GUI SeaMuww พร้อมระบบบิน บูสต์รถ ทะลุด้านหน้า OnWater ค้นหาผู้เล่น และเดินทางใต้ดินลึกแบบต่อเนื่องไปหาเพื่อน พร้อมตรวจสอบไมโครโฟน
+    SEAMUWW V26 - GLASS UI + VEHICLE-ONLY UNDERGROUND TRAVEL / ระบบบิน / ยานพาหนะ / เครื่องมือ
+    LocalScript ไฟล์เดียว: GUI SeaMuww พร้อมระบบบิน บูสต์รถ ทะลุด้านหน้า OnWater ค้นหาผู้เล่น และเดินทางใต้ดินด้วยรถเท่านั้น โดยใช้ความเร็วรถจริง ไม่มีเอฟเฟกต์ และไม่ล็อกสถานะ Humanoid พร้อมตรวจสอบไมโครโฟน
 
     Install in StarterPlayer > StarterPlayerScripts.
+
+    Underground Vehicle Travel:
+      - Only available while seated in a detected vehicle that is moving.
+      - Moves the complete vehicle model below the map, then emerges near the selected player.
+      - Uses the vehicle's measured horizontal speed for descent, travel and ascent.
+      - No world VFX and no Humanoid movement/state changes; restores saved collisions on exit.
 
     Fly:
       W/A/S/D = horizontal movement relative to camera
@@ -1700,47 +1706,125 @@ local function findTeleportGroundY(position, ignoreList, fallbackY)
     return fallbackY
 end
 
-local function makeTeleportFacingCFrame(position, direction)
+local function makeTeleportFacingCFrame(position, direction, fallbackCFrame)
     local flatDirection = Vector3.new(direction.X, 0, direction.Z)
     if flatDirection.Magnitude < 0.001 then
-        flatDirection = Vector3.new(0, 0, -1)
-    else
-        flatDirection = flatDirection.Unit
+        if fallbackCFrame then
+            flatDirection = Vector3.new(
+                fallbackCFrame.LookVector.X,
+                0,
+                fallbackCFrame.LookVector.Z
+            )
+        end
+        if flatDirection.Magnitude < 0.001 then
+            flatDirection = Vector3.new(0, 0, -1)
+        end
     end
-    return CFrame.lookAt(position, position + flatDirection, Vector3.yAxis)
+    return CFrame.lookAt(position, position + flatDirection.Unit, Vector3.yAxis)
 end
 
-local function createTeleportRipple(position, color)
-    local ring = Instance.new("Part")
-    ring.Name = "SeaMuwwTeleportRipple"
-    ring.Shape = Enum.PartType.Cylinder
-    ring.Anchored = true
-    ring.CanCollide = false
-    ring.CanTouch = false
-    pcall(function()
-        ring.CanQuery = false
-    end)
-    ring.Material = Enum.Material.Neon
-    ring.Color = color
-    ring.Transparency = 0.24
-    ring.Size = Vector3.new(0.12, 3.2, 3.2)
-    ring.CFrame = CFrame.new(position) * CFrame.Angles(0, 0, math.rad(90))
-    ring.Parent = workspace
+local function getTeleportVehicleContext(humanoid)
+    local seatPart = humanoid and humanoid.SeatPart
+    if not seatPart or not seatPart.Parent then
+        return nil, "ต้องนั่งอยู่ในรถก่อน"
+    end
 
-    local rippleTween = TweenService:Create(
-        ring,
-        TweenInfo.new(0.72, Enum.EasingStyle.Quart, Enum.EasingDirection.Out),
-        {
-            Size = Vector3.new(0.12, 10, 10),
-            Transparency = 1,
-        }
-    )
-    rippleTween:Play()
-    task.delay(0.85, function()
-        if ring and ring.Parent then
-            ring:Destroy()
+    local detectedVehicle = vehicleState
+        and vehicleState.seatPart == seatPart
+        and vehicleState.isVehicle == true
+    if not detectedVehicle and not seatPart:IsA("VehicleSeat") then
+        return nil, "ไม่พบรถที่รองรับระบบนี้"
+    end
+
+    local vehicleRoot = seatPart.AssemblyRootPart
+    if not vehicleRoot or not vehicleRoot.Parent then
+        vehicleRoot = vehicleState and vehicleState.root or nil
+    end
+    if not vehicleRoot or not vehicleRoot.Parent then
+        return nil, "ไม่พบแกนหลักของรถ"
+    end
+    if vehicleRoot.Anchored then
+        return nil, "รถถูกยึดตำแหน่งอยู่"
+    end
+
+    -- Find the nearest model that contains both the occupied seat and the
+    -- actual assembly root, so PivotTo moves the complete vehicle together.
+    local vehicleModel = nil
+    local ancestor = seatPart.Parent
+    while ancestor do
+        if ancestor:IsA("Model") and vehicleRoot:IsDescendantOf(ancestor) then
+            vehicleModel = ancestor
+            break
         end
+        ancestor = ancestor.Parent
+    end
+    if not vehicleModel then
+        local fallbackModel = vehicleState and vehicleState.model or nil
+        if fallbackModel and fallbackModel.Parent
+            and vehicleRoot:IsDescendantOf(fallbackModel)
+            and seatPart:IsDescendantOf(fallbackModel) then
+            vehicleModel = fallbackModel
+        else
+            return nil, "ไม่พบโมเดลรถที่ครอบคลุมที่นั่งและตัวรถ"
+        end
+    end
+
+    return {
+        seatPart = seatPart,
+        root = vehicleRoot,
+        model = vehicleModel,
+    }
+end
+
+local function getVehicleVerticalBounds(vehicleModel, vehicleRoot)
+    local parts = {}
+    local seen = {}
+    local function addPart(part)
+        if part and part:IsA("BasePart") and not seen[part] then
+            seen[part] = true
+            table.insert(parts, part)
+        end
+    end
+
+    if vehicleModel and vehicleModel.Parent then
+        for _, descendant in ipairs(vehicleModel:GetDescendants()) do
+            addPart(descendant)
+        end
+    end
+    addPart(vehicleRoot)
+
+    local ok, connected = pcall(function()
+        return vehicleRoot:GetConnectedParts(true)
     end)
+    if ok and connected then
+        for _, part in ipairs(connected) do
+            local localCharacter = player.Character
+            if not localCharacter or not part:IsDescendantOf(localCharacter) then
+                addPart(part)
+            end
+        end
+    end
+
+    local minY = math.huge
+    local maxY = -math.huge
+    for _, part in ipairs(parts) do
+        local cf = part.CFrame
+        local size = part.Size
+        local halfHeight =
+            math.abs(cf.RightVector.Y) * size.X * 0.5
+            + math.abs(cf.UpVector.Y) * size.Y * 0.5
+            + math.abs(cf.LookVector.Y) * size.Z * 0.5
+        minY = math.min(minY, part.Position.Y - halfHeight)
+        maxY = math.max(maxY, part.Position.Y + halfHeight)
+    end
+
+    if minY == math.huge then
+        local halfHeight = vehicleRoot.Size.Y * 0.5
+        minY = vehicleRoot.Position.Y - halfHeight
+        maxY = vehicleRoot.Position.Y + halfHeight
+    end
+
+    return minY, maxY, parts
 end
 
 local function teleportToPlayer(targetPlayer)
@@ -1753,9 +1837,43 @@ local function teleportToPlayer(targetPlayer)
     if teleportInProgress then
         return showTeleportError("กำลังเดินทางอยู่ รอสักครู่")
     end
-
     if not targetPlayer or targetPlayer == player or targetPlayer.Parent ~= Players then
         return showTeleportError("ไม่พบผู้เล่นที่เลือก")
+    end
+
+    local character = player.Character
+    local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+    local characterRoot = character and (
+        character:FindFirstChild("HumanoidRootPart")
+        or character.PrimaryPart
+    )
+    if not character or not humanoid or humanoid.Health <= 0
+        or not characterRoot or not characterRoot:IsA("BasePart") then
+        return showTeleportError("ตัวละครของคุณยังไม่พร้อม")
+    end
+
+    -- This feature is intentionally vehicle-only. Never move the character
+    -- independently from the car or alter Humanoid movement/physics states.
+    local vehicle, vehicleError = getTeleportVehicleContext(humanoid)
+    if not vehicle then
+        return showTeleportError(vehicleError or "ต้องนั่งอยู่ในรถก่อน")
+    end
+    if onWaterEnabled then
+        return showTeleportError("ปิด OnWater ก่อนเริ่มเดินทาง")
+    end
+
+    local vehicleRoot = vehicle.root
+    local vehicleModel = vehicle.model
+    local seatPart = vehicle.seatPart
+    if vehicleRoot == characterRoot then
+        return showTeleportError("ไม่สามารถใช้ตัวละครเป็นแกนหลักของรถได้")
+    end
+
+    local initialVelocity = vehicleRoot.AssemblyLinearVelocity
+    local horizontalVelocity = Vector3.new(initialVelocity.X, 0, initialVelocity.Z)
+    local travelSpeed = horizontalVelocity.Magnitude
+    if travelSpeed < 1 then
+        return showTeleportError("ขับรถให้เคลื่อนที่ก่อน เพื่อใช้ความเร็วจริงของรถ")
     end
 
     local targetCharacter = targetPlayer.Character
@@ -1769,62 +1887,64 @@ local function teleportToPlayer(targetPlayer)
         return showTeleportError("ผู้เล่นยังไม่มีตัวละคร")
     end
 
-    local character = player.Character
-    local humanoid = character and character:FindFirstChildOfClass("Humanoid")
-    local root = character and (
-        character:FindFirstChild("HumanoidRootPart")
-        or character.PrimaryPart
-    )
+    local boundsOk, vehicleBottomY, vehicleTopY, vehicleParts = pcall(function()
+        return getVehicleVerticalBounds(vehicleModel, vehicleRoot)
+    end)
+    if not boundsOk or type(vehicleBottomY) ~= "number"
+        or type(vehicleTopY) ~= "number" or type(vehicleParts) ~= "table" then
+        return showTeleportError("อ่านขนาดรถไม่สำเร็จ ลองลงจากรถแล้วขึ้นใหม่")
+    end
 
-    if not character or not humanoid or not root or not root:IsA("BasePart") then
-        return showTeleportError("ตัวละครของคุณยังไม่พร้อม")
-    end
-    if humanoid.Health <= 0 then
-        return showTeleportError("รอเกิดใหม่ก่อนเริ่มเดินทาง")
-    end
-    if humanoid.SeatPart then
-        return showTeleportError("ลงจากรถก่อนเริ่มเดินทาง")
-    end
-    if root.Anchored then
-        return showTeleportError("ตัวละครถูกล็อกตำแหน่งอยู่")
+    local pivotOk, rootInPivot = pcall(function()
+        return vehicleModel:GetPivot():ToObjectSpace(vehicleRoot.CFrame)
+    end)
+    if not pivotOk or typeof(rootInPivot) ~= "CFrame" then
+        return showTeleportError("อ่านตำแหน่งหลักของรถไม่สำเร็จ")
     end
 
     if flight.active then
         stopFlight()
     end
 
-    teleportInProgress = true
-    friendPanelHint.Text = "กำลังเตรียมตัว..."
-    friendPanelHint.TextColor3 = COLORS.cyan
-
-    local originalPlatformStand = humanoid.PlatformStand
-    local originalAutoRotate = humanoid.AutoRotate
-    local originalWalkSpeed = humanoid.WalkSpeed
-    local originalJumpPower = humanoid.JumpPower
-    local originalJumpHeight = humanoid.JumpHeight
-    local originalCollisions = {}
     local activeTween = nil
-    local heightOffset = math.clamp(humanoid.HipHeight + (root.Size.Y * 0.5), 2.5, 5)
-    -- Travel as deep as the place's fall-destroy boundary safely allows.
-    -- Keep the root at least 64 studs above FallenPartsDestroyHeight to leave
-    -- generous room for the full character rig and small terrain/network shifts.
-    local UNDERGROUND_SAFETY_MARGIN = 64
-    local MIN_UNDERGROUND_DEPTH = 12
-    local function getUndergroundDepth(surfaceY)
-        local ok, destroyHeight = pcall(function()
-            return workspace.FallenPartsDestroyHeight
-        end)
-        if not ok or type(destroyHeight) ~= "number" then
-            return nil
-        end
+    local originalCollisions = {}
+    local lastKnownGroundY = nil
+    local completedSuccessfully = false
+    local safetyMargin = 64
+    local minUndergroundClearance = 16
+    local rootToBottomOffset = 0
+    local vehicleHeight = 0
+    local undergroundRootY = nil
+    local landingOffset = 14
 
-        local safeDepth = surfaceY - destroyHeight - UNDERGROUND_SAFETY_MARGIN
-        if safeDepth < MIN_UNDERGROUND_DEPTH then
-            return nil
+    rootToBottomOffset = vehicleRoot.Position.Y - vehicleBottomY
+    vehicleHeight = math.max(1, vehicleTopY - vehicleBottomY)
+    safetyMargin = math.max(64, vehicleHeight + 24)
+    minUndergroundClearance = math.max(16, vehicleHeight + 8)
+
+    local vehicleAssemblyRoots = {}
+    local vehicleAssemblySeen = {}
+    for _, part in ipairs(vehicleParts) do
+        local assemblyRoot = part.AssemblyRootPart or part
+        if assemblyRoot and not vehicleAssemblySeen[assemblyRoot] then
+            vehicleAssemblySeen[assemblyRoot] = true
+            table.insert(vehicleAssemblyRoots, assemblyRoot)
         end
-        return safeDepth
     end
-    local lastKnownGroundY = root.Position.Y - heightOffset
+
+    local boundingBoxSize = vehicleRoot.Size
+    local modelBoundsOk, modelBoundsSize = pcall(function()
+        local _, size = vehicleModel:GetBoundingBox()
+        return size
+    end)
+    if modelBoundsOk and typeof(modelBoundsSize) == "Vector3" then
+        boundingBoxSize = modelBoundsSize
+    end
+    landingOffset = math.max(14, boundingBoxSize.Z * 0.5 + 8)
+
+    teleportInProgress = true
+    friendPanelHint.Text = "กำลังเดินทางด้วยรถ..."
+    friendPanelHint.TextColor3 = COLORS.cyan
 
     local function transitIsValid()
         return player.Parent == Players
@@ -1834,35 +1954,108 @@ local function teleportToPlayer(targetPlayer)
             and character.Parent ~= nil
             and humanoid.Parent ~= nil
             and humanoid.Health > 0
-            and root.Parent ~= nil
+            and humanoid.SeatPart == seatPart
+            and seatPart.Parent ~= nil
+            and vehicleRoot.Parent ~= nil
+            and vehicleModel.Parent ~= nil
             and targetCharacter.Parent ~= nil
             and targetHumanoid.Parent ~= nil
             and targetHumanoid.Health > 0
             and targetRoot.Parent ~= nil
     end
 
-    local function moveRootTo(destinationCFrame, duration, easingStyle, easingDirection)
-        if not transitIsValid() then
+    local function getSafeUndergroundRootY(surfaceY)
+        local ok, destroyHeight = pcall(function()
+            return workspace.FallenPartsDestroyHeight
+        end)
+        if not ok or type(destroyHeight) ~= "number" then
+            return nil
+        end
+
+        -- Keep the lowest point of the whole vehicle above the game's
+        -- fall-destroy boundary, not merely the assembly root.
+        local safeRootY = destroyHeight + safetyMargin + rootToBottomOffset
+        if surfaceY - safeRootY < minUndergroundClearance then
+            return nil
+        end
+        return safeRootY
+    end
+
+    local function moveVehicleTo(destinationRootCFrame, duration, requireVehicleSeat)
+        if not vehicleModel or not vehicleModel.Parent
+            or not vehicleRoot or not vehicleRoot.Parent then
+            return false
+        end
+        if requireVehicleSeat and not transitIsValid() then
             return false
         end
 
-        local completed = false
-        local ok = pcall(function()
-            local tween = TweenService:Create(
-                root,
-                TweenInfo.new(duration, easingStyle, easingDirection),
+        local startRootCFrame = vehicleRoot.CFrame
+        local startedAt = os.clock()
+        local moveDuration = math.max(duration, 0.04)
+
+        while true do
+            if requireVehicleSeat and not transitIsValid() then
+                return false
+            end
+
+            local alpha = math.clamp((os.clock() - startedAt) / moveDuration, 0, 1)
+            local desiredRootCFrame = startRootCFrame:Lerp(destinationRootCFrame, alpha)
+            local desiredPivot = desiredRootCFrame * rootInPivot:Inverse()
+            local movedOk = pcall(function()
+                vehicleModel:PivotTo(desiredPivot)
+                -- Freeze only vehicle assembly drift while the model is moved.
+                -- No Humanoid movement or state properties are changed.
+                for _, assemblyRoot in ipairs(vehicleAssemblyRoots) do
+                    if assemblyRoot and assemblyRoot.Parent and not assemblyRoot.Anchored then
+                        assemblyRoot.AssemblyLinearVelocity = Vector3.zero
+                        assemblyRoot.AssemblyAngularVelocity = Vector3.zero
+                    end
+                end
+            end)
+            if not movedOk then
+                return false
+            end
+
+            if alpha >= 1 then
+                break
+            end
+            RunService.Heartbeat:Wait()
+        end
+
+        return vehicleModel.Parent ~= nil
+            and vehicleRoot.Parent ~= nil
+            and (not requireVehicleSeat or transitIsValid())
+    end
+
+    local function movePartTo(part, destinationCFrame, duration)
+        if not part or not part.Parent then
+            return false
+        end
+        local ok, tween = pcall(function()
+            return TweenService:Create(
+                part,
+                TweenInfo.new(math.max(duration, 0.04), Enum.EasingStyle.Linear, Enum.EasingDirection.InOut),
                 {CFrame = destinationCFrame}
             )
-            activeTween = tween
-            tween:Play()
-            local playbackState = tween.Completed:Wait()
-            if activeTween == tween then
-                activeTween = nil
-            end
-            completed = playbackState == Enum.PlaybackState.Completed
         end)
-
-        return ok and completed and transitIsValid()
+        if not ok or not tween then
+            return false
+        end
+        activeTween = tween
+        local playOk = pcall(function() tween:Play() end)
+        if not playOk then
+            activeTween = nil
+            return false
+        end
+        while tween.PlaybackState == Enum.PlaybackState.Playing do
+            RunService.Heartbeat:Wait()
+        end
+        local completed = tween.PlaybackState == Enum.PlaybackState.Completed
+        if activeTween == tween then
+            activeTween = nil
+        end
+        return completed and part.Parent ~= nil
     end
 
     local function getCurrentLanding()
@@ -1876,58 +2069,75 @@ local function teleportToPlayer(targetPlayer)
             return nil
         end
 
-        local offsetPosition = (liveTargetRoot.CFrame * CFrame.new(0, 0, 4)).Position
+        local offsetPosition = (
+            liveTargetRoot.CFrame * CFrame.new(0, 0, landingOffset)
+        ).Position
+        local targetFootY = liveTargetRoot.Position.Y
+            - targetHumanoid.HipHeight
+            - (liveTargetRoot.Size.Y * 0.5)
         local groundY = findTeleportGroundY(
             offsetPosition,
-            {character, targetCharacter},
-            liveTargetRoot.Position.Y - heightOffset
+            {character, vehicleModel, targetCharacter},
+            targetFootY
         )
-        local landingPosition = Vector3.new(
-            offsetPosition.X,
-            groundY + heightOffset,
-            offsetPosition.Z
-        )
-        return liveTargetRoot, landingPosition, groundY
+        return liveTargetRoot, offsetPosition, groundY
     end
 
-    local function restoreTransitState(completedSuccessfully)
+    local function restoreTransitState(success)
         if activeTween then
-            pcall(function()
-                activeTween:Cancel()
-            end)
+            pcall(function() activeTween:Cancel() end)
             activeTween = nil
         end
 
-        -- If the route is interrupted, rise smoothly at the current X/Z instead
-        -- of snapping back to the start with a direct CFrame assignment.
-        if not completedSuccessfully and root and root.Parent
-            and humanoid and humanoid.Parent and humanoid.Health > 0 then
+        -- If interrupted below ground, bring the vehicle back up smoothly at
+        -- its current X/Z. This recovery does not require the target to remain.
+        if not success and vehicleRoot and vehicleRoot.Parent
+            and lastKnownGroundY and undergroundRootY then
             pcall(function()
                 local recoveryPosition = Vector3.new(
-                    root.Position.X,
-                    lastKnownGroundY + heightOffset,
-                    root.Position.Z
+                    vehicleRoot.Position.X,
+                    lastKnownGroundY + rootToBottomOffset,
+                    vehicleRoot.Position.Z
                 )
-                local recoveryDistance = (root.Position - recoveryPosition).Magnitude
+                local recoveryDistance = (vehicleRoot.Position - recoveryPosition).Magnitude
                 if recoveryDistance > 0.75 then
-                    local recoveryTween = TweenService:Create(
-                        root,
-                        TweenInfo.new(
-                            math.max(recoveryDistance / 7, 3),
-                            Enum.EasingStyle.Quad,
-                            Enum.EasingDirection.Out
+                    moveVehicleTo(
+                        makeTeleportFacingCFrame(
+                            recoveryPosition,
+                            vehicleRoot.CFrame.LookVector,
+                            vehicleRoot.CFrame
                         ),
-                        {
-                            CFrame = makeTeleportFacingCFrame(
-                                recoveryPosition,
-                                root.CFrame.LookVector
-                            ),
-                        }
+                        recoveryDistance / math.max(travelSpeed, 1),
+                        false
                     )
-                    activeTween = recoveryTween
-                    recoveryTween:Play()
-                    recoveryTween.Completed:Wait()
-                    activeTween = nil
+                end
+            end)
+        end
+
+        -- If the driver left the seat during travel, recover the avatar too.
+        if not success and humanoid and humanoid.Parent and humanoid.Health > 0
+            and characterRoot and characterRoot.Parent
+            and humanoid.SeatPart ~= seatPart and lastKnownGroundY then
+            pcall(function()
+                local characterGroundY = findTeleportGroundY(
+                    Vector3.new(characterRoot.Position.X, lastKnownGroundY, characterRoot.Position.Z),
+                    {character, vehicleModel},
+                    lastKnownGroundY
+                )
+                local characterOffset = humanoid.HipHeight + characterRoot.Size.Y * 0.5
+                local characterSurfacePosition = Vector3.new(
+                    characterRoot.Position.X,
+                    characterGroundY + characterOffset,
+                    characterRoot.Position.Z
+                )
+                local distance = (characterRoot.Position - characterSurfacePosition).Magnitude
+                if distance > 0.75 then
+                    movePartTo(
+                        characterRoot,
+                        CFrame.new(characterSurfacePosition) * characterRoot.CFrame.Rotation,
+                        distance / math.max(travelSpeed, 1),
+                        false
+                    )
                 end
             end)
         end
@@ -1941,216 +2151,205 @@ local function teleportToPlayer(targetPlayer)
         end
         table.clear(originalCollisions)
 
-        if humanoid and humanoid.Parent then
+        if vehicleRoot and vehicleRoot.Parent then
             pcall(function()
-                humanoid.PlatformStand = originalPlatformStand
-                humanoid.AutoRotate = originalAutoRotate
-                humanoid.WalkSpeed = originalWalkSpeed
-                humanoid.JumpPower = originalJumpPower
-                humanoid.JumpHeight = originalJumpHeight
-                if humanoid.Health > 0 and originalPlatformStand == false then
-                    humanoid:ChangeState(Enum.HumanoidStateType.GettingUp)
-                end
+                vehicleRoot.AssemblyLinearVelocity = Vector3.zero
+                vehicleRoot.AssemblyAngularVelocity = Vector3.zero
             end)
         end
-
-        if root and root.Parent then
-            pcall(function()
-                root.AssemblyLinearVelocity = Vector3.zero
-                root.AssemblyAngularVelocity = Vector3.zero
-            end)
-        end
-
         teleportInProgress = false
     end
 
     local succeeded, failureReason = pcall(function()
-        -- Disable only this character's collisions for the short underground transit.
-        for _, descendant in ipairs(character:GetDescendants()) do
-            if descendant:IsA("BasePart") then
-                originalCollisions[descendant] = descendant.CanCollide
-                pcall(function()
-                    descendant.CanCollide = false
-                end)
-            end
+        if not transitIsValid() then
+            error("ต้องอยู่บนรถตลอดการเดินทาง")
         end
 
-        humanoid.PlatformStand = true
-        humanoid.AutoRotate = false
-        humanoid.WalkSpeed = 0
-        humanoid.JumpPower = 0
-        humanoid.JumpHeight = 0
-        humanoid:ChangeState(Enum.HumanoidStateType.Physics)
+        -- Disable collision only on this vehicle and its seated avatar.
+        -- Humanoid PlatformStand/WalkSpeed/Jump settings are never changed.
+        local collisionParts = {}
+        local collisionSeen = {}
+        local function addCollisionPart(part)
+            if part and part:IsA("BasePart") and not collisionSeen[part] then
+                collisionSeen[part] = true
+                table.insert(collisionParts, part)
+            end
+        end
+        for _, part in ipairs(vehicleParts) do
+            addCollisionPart(part)
+        end
+        for _, descendant in ipairs(character:GetDescendants()) do
+            addCollisionPart(descendant)
+        end
+        for _, part in ipairs(collisionParts) do
+            originalCollisions[part] = part.CanCollide
+            pcall(function()
+                part.CanCollide = false
+            end)
+        end
 
         pcall(function()
-            root.AssemblyLinearVelocity = Vector3.zero
-            root.AssemblyAngularVelocity = Vector3.zero
+            vehicleRoot.AssemblyLinearVelocity = Vector3.zero
+            vehicleRoot.AssemblyAngularVelocity = Vector3.zero
         end)
 
         local startGroundY = findTeleportGroundY(
-            root.Position,
-            {character},
-            root.Position.Y - heightOffset
+            vehicleRoot.Position,
+            {character, vehicleModel},
+            vehicleRoot.Position.Y - rootToBottomOffset
         )
         lastKnownGroundY = startGroundY
-        local startDepth = getUndergroundDepth(startGroundY)
-        if not startDepth then
-            error("ระดับใต้ดินของแผนที่ไม่เพียงพออย่างปลอดภัย")
-        end
-        local startUnderPosition = Vector3.new(
-            root.Position.X,
-            startGroundY - startDepth,
-            root.Position.Z
-        )
-        local startUnderCFrame = CFrame.new(startUnderPosition) * root.CFrame.Rotation
-
-        local landingTargetRoot, landingPosition, landingGroundY = getCurrentLanding()
-        if not landingTargetRoot or not landingPosition then
-            error("ผู้เล่นเปลี่ยนตำแหน่งหรือไม่มีพื้นรองรับ")
+        undergroundRootY = getSafeUndergroundRootY(startGroundY)
+        if not undergroundRootY then
+            error("แผนที่ไม่มีระยะใต้ดินที่ปลอดภัยพอ")
         end
 
-        createTeleportRipple(
-            Vector3.new(root.Position.X, startGroundY + 0.06, root.Position.Z),
-            COLORS.purple
+        local startPosition = Vector3.new(
+            vehicleRoot.Position.X,
+            undergroundRootY,
+            vehicleRoot.Position.Z
         )
-
-        friendPanelHint.Text = "กำลังจมลงสู่ใต้ดินลึก..."
-        friendPanelHint.TextColor3 = COLORS.purple
-
-        local descendDistance = (root.Position - startUnderPosition).Magnitude
-        -- Slow, clearly visible-to-the-user descent; the character reaches deep cover first.
-        local descendDuration = math.max(descendDistance / 7, 6)
-        if not moveRootTo(
-            startUnderCFrame,
-            descendDuration,
-            Enum.EasingStyle.Quint,
-            Enum.EasingDirection.In
+        local startRotation = vehicleRoot.CFrame.Rotation
+        local descendDistance = math.abs(vehicleRoot.Position.Y - undergroundRootY)
+        friendPanelHint.Text = "กำลังลงใต้ดินพร้อมรถ..."
+        friendPanelHint.TextColor3 = COLORS.cyan
+        if not moveVehicleTo(
+            CFrame.new(startPosition) * startRotation,
+            descendDistance / travelSpeed,
+            true
         ) then
-            error("การเคลื่อนที่ถูกขัดจังหวะ")
+            error("การลงใต้ดินถูกขัดจังหวะ")
         end
 
-        friendPanelHint.Text = "กำลังเคลื่อนที่ช้า ๆ ใต้ดินไปหา " .. targetPlayer.DisplayName .. "..."
+        local landingTargetRoot, landingOffsetPosition, landingGroundY = getCurrentLanding()
+        if not landingTargetRoot or not landingOffsetPosition then
+            error("ไม่พบตำแหน่งเพื่อน")
+        end
+        local targetUndergroundY = getSafeUndergroundRootY(landingGroundY)
+        if not targetUndergroundY then
+            error("ใต้ตำแหน่งเพื่อนไม่ปลอดภัย")
+        end
+
+        friendPanelHint.Text = "กำลังเคลื่อนรถใต้ดินไปหา " .. targetPlayer.DisplayName .. "..."
         friendPanelHint.TextColor3 = COLORS.cyan
 
-        local startPosition = startUnderPosition
-        local landingDepth = getUndergroundDepth(landingGroundY)
-        if not landingDepth then
-            error("ใต้ตำแหน่งปลายทางมีระยะปลอดภัยไม่เพียงพอ")
-        end
+        local startUnderPosition = vehicleRoot.Position
         local endUnderPosition = Vector3.new(
-            landingPosition.X,
-            landingGroundY - landingDepth,
-            landingPosition.Z
+            landingOffsetPosition.X,
+            targetUndergroundY,
+            landingOffsetPosition.Z
         )
         local horizontalDistance = (
-            Vector3.new(endUnderPosition.X, 0, endUnderPosition.Z)
-            - Vector3.new(startPosition.X, 0, startPosition.Z)
+            Vector3.new(endUnderPosition.X - startUnderPosition.X, 0, endUnderPosition.Z - startUnderPosition.Z)
         ).Magnitude
-        -- Use short, evenly timed ground-following segments so the route is
-        -- continuous and never jumps directly to the destination.
-        local segmentCount = math.clamp(math.ceil(horizontalDistance / 16), 1, 240)
-        -- Gentle underground cruise: approximately 8 studs per second.
-        local travelDuration = math.max(horizontalDistance / 8, 1.5)
-        local previousPosition = startPosition
+        local segmentCount = math.clamp(math.ceil(horizontalDistance / 48), 1, 400)
+        local previousPosition = startUnderPosition
 
         for index = 1, segmentCount do
+            if not transitIsValid() then
+                error("ออกจากรถหรือการเดินทางถูกขัดจังหวะ")
+            end
+
             local alpha = index / segmentCount
-            local x = startPosition.X + (endUnderPosition.X - startPosition.X) * alpha
-            local z = startPosition.Z + (endUnderPosition.Z - startPosition.Z) * alpha
+            local x = startUnderPosition.X
+                + (endUnderPosition.X - startUnderPosition.X) * alpha
+            local z = startUnderPosition.Z
+                + (endUnderPosition.Z - startUnderPosition.Z) * alpha
             local expectedGroundY = startGroundY
                 + (landingGroundY - startGroundY) * alpha
             local sampleGroundY = findTeleportGroundY(
                 Vector3.new(x, expectedGroundY, z),
-                {character, targetCharacter},
+                {character, vehicleModel, targetCharacter},
                 expectedGroundY
             )
             lastKnownGroundY = sampleGroundY
-            local sampleDepth = getUndergroundDepth(sampleGroundY)
-            if not sampleDepth then
+            local waypointY = getSafeUndergroundRootY(sampleGroundY)
+            if not waypointY then
                 error("เส้นทางใต้ดินมีจุดที่ไม่ปลอดภัย")
             end
-            local waypoint = Vector3.new(x, sampleGroundY - sampleDepth, z)
-            local travelDirection = waypoint - previousPosition
-            local waypointCFrame = makeTeleportFacingCFrame(waypoint, travelDirection)
 
-            if not moveRootTo(
+            local waypoint = Vector3.new(x, waypointY, z)
+            local direction = waypoint - previousPosition
+            local waypointCFrame = makeTeleportFacingCFrame(
+                waypoint,
+                direction,
+                vehicleRoot.CFrame
+            )
+            local segmentDistance = (waypoint - previousPosition).Magnitude
+            if not moveVehicleTo(
                 waypointCFrame,
-                travelDuration / segmentCount,
-                Enum.EasingStyle.Linear,
-                Enum.EasingDirection.InOut
+                segmentDistance / travelSpeed,
+                true
             ) then
-                error("การเดินทางถูกขัดจังหวะ")
+                error("การเดินทางใต้ดินถูกขัดจังหวะ")
             end
             previousPosition = waypoint
         end
 
-        -- Recheck the target before emerging so the player does not appear
-        -- at an outdated position if the selected player moved during transit.
-        local latestTargetRoot, latestLandingPosition, latestGroundY = getCurrentLanding()
-        if not latestTargetRoot or not latestLandingPosition then
-            error("ไม่พบตำแหน่งผู้เล่นปลายทาง")
+        -- Re-read the selected player's position before the vehicle emerges.
+        local latestTargetRoot, latestLandingOffset, latestGroundY = getCurrentLanding()
+        if not latestTargetRoot or not latestLandingOffset then
+            error("ไม่พบตำแหน่งเพื่อนปลายทาง")
+        end
+        lastKnownGroundY = latestGroundY
+        local latestUndergroundY = getSafeUndergroundRootY(latestGroundY)
+        if not latestUndergroundY then
+            error("ตำแหน่งปลายทางไม่มีระยะใต้ดินที่ปลอดภัย")
         end
 
-        lastKnownGroundY = latestGroundY
-        local latestDepth = getUndergroundDepth(latestGroundY)
-        if not latestDepth then
-            error("ตำแหน่งเพื่อนไม่มีระยะใต้ดินที่ปลอดภัย")
-        end
         local latestUnderPosition = Vector3.new(
-            latestLandingPosition.X,
-            latestGroundY - latestDepth,
-            latestLandingPosition.Z
+            latestLandingOffset.X,
+            latestUndergroundY,
+            latestLandingOffset.Z
         )
-        local adjustmentDistance = (root.Position - latestUnderPosition).Magnitude
-        if adjustmentDistance > 1.5 then
-            local adjustmentDirection = latestUnderPosition - root.Position
-            if not moveRootTo(
-                makeTeleportFacingCFrame(latestUnderPosition, adjustmentDirection),
-                math.max(adjustmentDistance / 7, 1.5),
-                Enum.EasingStyle.Linear,
-                Enum.EasingDirection.InOut
+        local adjustmentDistance = (vehicleRoot.Position - latestUnderPosition).Magnitude
+        if adjustmentDistance > 1 then
+            local adjustmentDirection = latestUnderPosition - vehicleRoot.Position
+            if not moveVehicleTo(
+                makeTeleportFacingCFrame(latestUnderPosition, adjustmentDirection, vehicleRoot.CFrame),
+                adjustmentDistance / travelSpeed,
+                true
             ) then
-                error("ปรับตำแหน่งปลายทางไม่สำเร็จ")
+                error("ปรับตำแหน่งรถใต้ดินไม่สำเร็จ")
             end
         end
 
-        friendPanelHint.Text = "กำลังขึ้นจากพื้น..."
-        friendPanelHint.TextColor3 = COLORS.cyan
-        createTeleportRipple(
-            Vector3.new(
-                latestLandingPosition.X,
-                latestGroundY + 0.06,
-                latestLandingPosition.Z
-            ),
-            COLORS.cyan
+        local landingRootPosition = Vector3.new(
+            latestLandingOffset.X,
+            latestGroundY + rootToBottomOffset,
+            latestLandingOffset.Z
         )
+        local faceDirection = latestTargetRoot.Position - landingRootPosition
+        local emergeCFrame = makeTeleportFacingCFrame(
+            landingRootPosition,
+            faceDirection,
+            vehicleRoot.CFrame
+        )
+        local emergeDistance = (vehicleRoot.Position - landingRootPosition).Magnitude
 
-        local faceDirection = latestTargetRoot.Position - latestLandingPosition
-        local emergeCFrame = makeTeleportFacingCFrame(latestLandingPosition, faceDirection)
-        local emergeDistance = (root.Position - emergeCFrame.Position).Magnitude
-        local emergeDuration = math.max(emergeDistance / 7, 6)
-        if not moveRootTo(
+        friendPanelHint.Text = "กำลังขึ้นจากใต้ดิน..."
+        friendPanelHint.TextColor3 = COLORS.cyan
+        if not moveVehicleTo(
             emergeCFrame,
-            emergeDuration,
-            Enum.EasingStyle.Quart,
-            Enum.EasingDirection.Out
+            emergeDistance / travelSpeed,
+            true
         ) then
-            error("ขึ้นจากพื้นไม่สำเร็จ")
+            error("การขึ้นจากใต้ดินถูกขัดจังหวะ")
         end
+
+        completedSuccessfully = true
     end)
 
-    restoreTransitState(succeeded)
+    restoreTransitState(succeeded and completedSuccessfully)
 
-    if not succeeded then
-        local stillHere = targetPlayer.Parent == Players
-            and targetPlayer.Character == targetCharacter
-        if not stillHere then
-            return showTeleportError("ผู้เล่นออกจากเกมหรือเกิดใหม่ระหว่างทาง")
-        end
-        return showTeleportError("เดินทางไม่สำเร็จ เซิร์ฟเวอร์อาจดึงตำแหน่งกลับ")
+    if not succeeded or not completedSuccessfully then
+        local message = typeof(failureReason) == "string"
+            and string.sub(failureReason, 1, 140)
+            or "เดินทางไม่สำเร็จ ระบบคืนรถกลับสู่พื้นแล้ว"
+        return showTeleportError(message)
     end
 
-    friendPanelHint.Text = "เดินทางใต้ดินและขึ้นมาหา " .. targetPlayer.DisplayName .. " แล้ว"
+    friendPanelHint.Text = "ถึง " .. targetPlayer.DisplayName .. " แล้ว"
     friendPanelHint.TextColor3 = COLORS.green
     return true
 end
@@ -2835,7 +3034,7 @@ local function openFriendPanel(mode)
     friendPanelMode = mode
     if mode == "teleport" then
         friendHeader.Text = "วาปไปหาเพื่อน"
-        friendPanelHint.Text = "แตะชื่อเพื่อจมลึกใต้ดินและเคลื่อนไปหา"
+        friendPanelHint.Text = "เลือกเพื่อน • ต้องนั่งรถและรถต้องเคลื่อนที่"
         clearMarkerButton.Visible = false
     else
         friendHeader.Text = "ค้นหาผู้เล่น"
@@ -2857,6 +3056,21 @@ friendButton.Activated:Connect(function()
 end)
 
 teleportFriendButton.Activated:Connect(function()
+    local character = player.Character
+    local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+    local seatPart = humanoid and humanoid.SeatPart
+    local isVehicleSeat = seatPart and seatPart:IsA("VehicleSeat")
+    local isDetectedVehicle = seatPart
+        and vehicleState
+        and vehicleState.seatPart == seatPart
+        and vehicleState.isVehicle == true
+
+    if not seatPart or (not isVehicleSeat and not isDetectedVehicle) then
+        vehicleStatus.Text = "วาปไปหาเพื่อน: ต้องนั่งรถก่อน"
+        vehicleStatus.TextColor3 = COLORS.red
+        return
+    end
+
     openFriendPanel("teleport")
 end)
 
@@ -4209,7 +4423,7 @@ local function updateVehicleButton()
 end
 
 local function updateVehicleBoost(deltaTime)
-    if not vehicleBoostEnabled or not vehicleState.isVehicle
+    if teleportInProgress or not vehicleBoostEnabled or not vehicleState.isVehicle
         or not vehicleState.seatPart or not vehicleState.root then
         return
     end
@@ -4784,4 +4998,3 @@ updateNoclipButton()
 updateOnWaterButton()
 updateVehicleStatus()
 refreshFriendList()
- 
