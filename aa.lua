@@ -1,5 +1,5 @@
 --[[ 
-    SEAMUWW V27 - GLASS UI + VEHICLE-ONLY UNDERGROUND TRAVEL / ระบบบิน / ยานพาหนะ / เครื่องมือ
+    SEAMUWW V27 - GLASS UI + VEHICLE-ONLY UNDERGROUND TRAVEL / ระบบบิน / ยานพาหนะ / เครื่องมือa
     LocalScript ไฟล์เดียว: GUI SeaMuww พร้อมระบบบิน บูสต์รถ ทะลุด้านหน้า OnWater ค้นหาผู้เล่น และเดินทางใต้ดินด้วยรถเท่านั้น โดยใช้ความเร็วรถจริง ไม่มีเอฟเฟกต์ และไม่ล็อกสถานะ Humanoid พร้อมตรวจสอบไมโครโฟน
 
     Install in StarterPlayer > StarterPlayerScripts.
