@@ -1,5 +1,5 @@
 --[[
-    SEAMUWW V20 - ระบบบิน / ยานพาหนะ / เครื่องมือ
+    SEAMUWW V20 - ระบบบิน / ยานพาหนะ /   เครื่องมือ
     LocalScript ไฟล์เดียว: GUI SeaMuww เวอร์ชันตกแต่งใหม่ พร้อมเงา แอนิเมชัน และโทนดำ-ม่วง-ฟ้า
 
     Install in StarterPlayer > StarterPlayerScripts.
