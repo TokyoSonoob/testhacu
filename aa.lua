@@ -1805,20 +1805,24 @@ local function teleportToPlayer(targetPlayer)
     local originalCollisions = {}
     local activeTween = nil
     local heightOffset = math.clamp(humanoid.HipHeight + (root.Size.Y * 0.5), 2.5, 5)
-    -- Stay deep below the surface for the entire horizontal leg of the route.
-    -- The requested depth is 160 studs; respect Roblox's configured fall-destroy
-    -- height when it is closer, so the character is not deliberately sent into it.
-    local requestedUndergroundDepth = 160
+    -- Travel as deep as the place's fall-destroy boundary safely allows.
+    -- Keep the root at least 64 studs above FallenPartsDestroyHeight to leave
+    -- generous room for the full character rig and small terrain/network shifts.
+    local UNDERGROUND_SAFETY_MARGIN = 64
+    local MIN_UNDERGROUND_DEPTH = 12
     local function getUndergroundDepth(surfaceY)
-        local depth = requestedUndergroundDepth
         local ok, destroyHeight = pcall(function()
             return workspace.FallenPartsDestroyHeight
         end)
-        if ok and type(destroyHeight) == "number" and destroyHeight < surfaceY then
-            local safeDepth = surfaceY - destroyHeight - 24
-            depth = math.min(depth, math.max(12, safeDepth))
+        if not ok or type(destroyHeight) ~= "number" then
+            return nil
         end
-        return depth
+
+        local safeDepth = surfaceY - destroyHeight - UNDERGROUND_SAFETY_MARGIN
+        if safeDepth < MIN_UNDERGROUND_DEPTH then
+            return nil
+        end
+        return safeDepth
     end
     local lastKnownGroundY = root.Position.Y - heightOffset
 
@@ -1909,7 +1913,7 @@ local function teleportToPlayer(targetPlayer)
                     local recoveryTween = TweenService:Create(
                         root,
                         TweenInfo.new(
-                            math.clamp(recoveryDistance / 18, 2, 9),
+                            math.max(recoveryDistance / 7, 3),
                             Enum.EasingStyle.Quad,
                             Enum.EasingDirection.Out
                         ),
@@ -1990,6 +1994,9 @@ local function teleportToPlayer(targetPlayer)
         )
         lastKnownGroundY = startGroundY
         local startDepth = getUndergroundDepth(startGroundY)
+        if not startDepth then
+            error("ระดับใต้ดินของแผนที่ไม่เพียงพออย่างปลอดภัย")
+        end
         local startUnderPosition = Vector3.new(
             root.Position.X,
             startGroundY - startDepth,
@@ -2007,12 +2014,12 @@ local function teleportToPlayer(targetPlayer)
             COLORS.purple
         )
 
-        friendPanelHint.Text = "กำลังจมลงใต้ดิน..."
+        friendPanelHint.Text = "กำลังจมลงสู่ใต้ดินลึก..."
         friendPanelHint.TextColor3 = COLORS.purple
 
         local descendDistance = (root.Position - startUnderPosition).Magnitude
         -- Slow, clearly visible-to-the-user descent; the character reaches deep cover first.
-        local descendDuration = math.clamp(descendDistance / 22, 2.5, 8)
+        local descendDuration = math.max(descendDistance / 7, 6)
         if not moveRootTo(
             startUnderCFrame,
             descendDuration,
@@ -2022,11 +2029,14 @@ local function teleportToPlayer(targetPlayer)
             error("การเคลื่อนที่ถูกขัดจังหวะ")
         end
 
-        friendPanelHint.Text = "กำลังเคลื่อนที่ไปหา " .. targetPlayer.DisplayName .. "..."
+        friendPanelHint.Text = "กำลังเคลื่อนที่ช้า ๆ ใต้ดินไปหา " .. targetPlayer.DisplayName .. "..."
         friendPanelHint.TextColor3 = COLORS.cyan
 
         local startPosition = startUnderPosition
         local landingDepth = getUndergroundDepth(landingGroundY)
+        if not landingDepth then
+            error("ใต้ตำแหน่งปลายทางมีระยะปลอดภัยไม่เพียงพอ")
+        end
         local endUnderPosition = Vector3.new(
             landingPosition.X,
             landingGroundY - landingDepth,
@@ -2038,8 +2048,9 @@ local function teleportToPlayer(targetPlayer)
         ).Magnitude
         -- Use short, evenly timed ground-following segments so the route is
         -- continuous and never jumps directly to the destination.
-        local segmentCount = math.clamp(math.ceil(horizontalDistance / 24), 1, 60)
-        local travelDuration = math.clamp(horizontalDistance / 26, 1.2, 60)
+        local segmentCount = math.clamp(math.ceil(horizontalDistance / 16), 1, 240)
+        -- Gentle underground cruise: approximately 8 studs per second.
+        local travelDuration = math.max(horizontalDistance / 8, 1.5)
         local previousPosition = startPosition
 
         for index = 1, segmentCount do
@@ -2055,6 +2066,9 @@ local function teleportToPlayer(targetPlayer)
             )
             lastKnownGroundY = sampleGroundY
             local sampleDepth = getUndergroundDepth(sampleGroundY)
+            if not sampleDepth then
+                error("เส้นทางใต้ดินมีจุดที่ไม่ปลอดภัย")
+            end
             local waypoint = Vector3.new(x, sampleGroundY - sampleDepth, z)
             local travelDirection = waypoint - previousPosition
             local waypointCFrame = makeTeleportFacingCFrame(waypoint, travelDirection)
@@ -2079,6 +2093,9 @@ local function teleportToPlayer(targetPlayer)
 
         lastKnownGroundY = latestGroundY
         local latestDepth = getUndergroundDepth(latestGroundY)
+        if not latestDepth then
+            error("ตำแหน่งเพื่อนไม่มีระยะใต้ดินที่ปลอดภัย")
+        end
         local latestUnderPosition = Vector3.new(
             latestLandingPosition.X,
             latestGroundY - latestDepth,
@@ -2089,7 +2106,7 @@ local function teleportToPlayer(targetPlayer)
             local adjustmentDirection = latestUnderPosition - root.Position
             if not moveRootTo(
                 makeTeleportFacingCFrame(latestUnderPosition, adjustmentDirection),
-                math.clamp(adjustmentDistance / 22, 0.6, 8),
+                math.max(adjustmentDistance / 7, 1.5),
                 Enum.EasingStyle.Linear,
                 Enum.EasingDirection.InOut
             ) then
@@ -2111,7 +2128,7 @@ local function teleportToPlayer(targetPlayer)
         local faceDirection = latestTargetRoot.Position - latestLandingPosition
         local emergeCFrame = makeTeleportFacingCFrame(latestLandingPosition, faceDirection)
         local emergeDistance = (root.Position - emergeCFrame.Position).Magnitude
-        local emergeDuration = math.clamp(emergeDistance / 18, 2.5, 9)
+        local emergeDuration = math.max(emergeDistance / 7, 6)
         if not moveRootTo(
             emergeCFrame,
             emergeDuration,
@@ -4767,3 +4784,4 @@ updateNoclipButton()
 updateOnWaterButton()
 updateVehicleStatus()
 refreshFriendList()
+ 
