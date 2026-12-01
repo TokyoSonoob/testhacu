@@ -1,7 +1,7 @@
 --[[
     SEAMUWW V19 - ระบบบิน / ยานพาหนะ / เครื่องมือ
     LocalScript ไฟล์เดียว: GUI SeaMuww พร้อมระบบบิน บูสต์รถ ทะลุด้านหน้า OnWater ค้นหาผู้เล่น และตรวจสอบไมโครโฟน
-
+ 
     Install in StarterPlayer > StarterPlayerScripts.
 
     Fly:
