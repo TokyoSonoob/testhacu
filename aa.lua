@@ -1,13 +1,13 @@
---[[  
-    SEAMUWW V27 - GLASS UI + VEHICLE-ONLY UNDERGROUND TRAVEL / ระบบบิน / ยานพาหนะ / เครื่องมือ
-    LocalScript ไฟล์เดียว: GUI SeaMuww พร้อมระบบบิน บูสต์รถ ทะลุด้านหน้า OnWater ค้นหาผู้เล่น และเดินทางใต้ดินด้วยรถเท่านั้น โดยใช้ความเร็วรถจริง ไม่มีเอฟเฟกต์ และไม่ล็อกสถานะ Humanoid พร้อมตรวจสอบไมโครโฟน
+--[[
+    SEAMUWW V28 - GLASS UI + VEHICLE-ONLY SKY TRAVEL / ระบบบิน / ยานพาหนะ / เครื่องมือ
+    LocalScript ไฟล์เดียว: GUI SeaMuww พร้อมระบบบิน บูสต์รถ ทะลุด้านหน้า OnWater ค้นหาผู้เล่น และเดินทางบนฟ้าด้วยรถเท่านั้น ความเร็วคงที่ 200 กม./ชม. ไม่มีเอฟเฟกต์ และไม่ล็อกสถานะ Humanoid พร้อมตรวจสอบไมโครโฟน
 
     Install in StarterPlayer > StarterPlayerScripts.
 
-    Underground Vehicle Travel:
-      - Only available while seated in a detected vehicle that is moving.
-      - Moves the complete vehicle model below the map, then emerges near the selected player.
-      - Uses the vehicle's measured horizontal speed for descent, travel and ascent.
+    Sky Vehicle Travel:
+      - Only available while seated in a detected vehicle.
+      - Moves the complete vehicle model above the map, travels through the sky, then descends near the selected player.
+      - Uses a fixed travel speed of 200 km/h (converted using this script's speed readout scale).
       - No world VFX and no Humanoid movement/state changes; restores saved collisions on exit.
 
     Fly:
@@ -1698,8 +1698,10 @@ local function findTeleportGroundY(position, ignoreList, fallbackY)
         params.RespectCanCollide = true
     end)
 
-    local origin = Vector3.new(position.X, position.Y + 3.5, position.Z)
-    local result = workspace:Raycast(origin, Vector3.new(0, -220, 0), params)
+    -- Start well above the sampled point so the ray can still find terrain
+    -- when the route crosses hills, rooftops or elevated platforms.
+    local origin = Vector3.new(position.X, position.Y + 5000, position.Z)
+    local result = workspace:Raycast(origin, Vector3.new(0, -10000, 0), params)
     if result then
         return result.Position.Y
     end
@@ -1869,12 +1871,9 @@ local function teleportToPlayer(targetPlayer)
         return showTeleportError("ไม่สามารถใช้ตัวละครเป็นแกนหลักของรถได้")
     end
 
-    local initialVelocity = vehicleRoot.AssemblyLinearVelocity
-    local horizontalVelocity = Vector3.new(initialVelocity.X, 0, initialVelocity.Z)
-    local travelSpeed = horizontalVelocity.Magnitude
-    if travelSpeed < 1 then
-        return showTeleportError("ขับรถให้เคลื่อนที่ก่อน เพื่อใช้ความเร็วจริงของรถ")
-    end
+    -- Fixed cruise speed requested by the user: 200 km/h.
+    -- The existing vehicle HUD uses 1.008 km/h per stud/second.
+    local travelSpeed = 200 / 1.008
 
     local targetCharacter = targetPlayer.Character
     local targetHumanoid = targetCharacter and targetCharacter:FindFirstChildOfClass("Humanoid")
@@ -1910,17 +1909,12 @@ local function teleportToPlayer(targetPlayer)
     local originalCollisions = {}
     local lastKnownGroundY = nil
     local completedSuccessfully = false
-    local safetyMargin = 64
-    local minUndergroundClearance = 16
     local rootToBottomOffset = 0
-    local vehicleHeight = 0
-    local undergroundRootY = nil
+    local skyRootY = nil
     local landingOffset = 14
+    local SKY_CLEARANCE = 300
 
     rootToBottomOffset = vehicleRoot.Position.Y - vehicleBottomY
-    vehicleHeight = math.max(1, vehicleTopY - vehicleBottomY)
-    safetyMargin = math.max(64, vehicleHeight + 24)
-    minUndergroundClearance = math.max(16, vehicleHeight + 8)
 
     local vehicleAssemblyRoots = {}
     local vehicleAssemblySeen = {}
@@ -1943,7 +1937,7 @@ local function teleportToPlayer(targetPlayer)
     landingOffset = math.max(14, boundingBoxSize.Z * 0.5 + 8)
 
     STATE.teleportInProgress = true
-    friendPanelHint.Text = "กำลังเดินทางด้วยรถ..."
+    friendPanelHint.Text = "กำลังเดินทางบนฟ้า 200 กม./ชม...."
     friendPanelHint.TextColor3 = COLORS.cyan
 
     local function transitIsValid()
@@ -1964,21 +1958,14 @@ local function teleportToPlayer(targetPlayer)
             and targetRoot.Parent ~= nil
     end
 
-    local function getSafeUndergroundRootY(surfaceY)
-        local ok, destroyHeight = pcall(function()
-            return workspace.FallenPartsDestroyHeight
-        end)
-        if not ok or type(destroyHeight) ~= "number" then
+    local function getSkyRootY(surfaceY)
+        if type(surfaceY) ~= "number" or surfaceY ~= surfaceY then
             return nil
         end
 
-        -- Keep the lowest point of the whole vehicle above the game's
-        -- fall-destroy boundary, not merely the assembly root.
-        local safeRootY = destroyHeight + safetyMargin + rootToBottomOffset
-        if surfaceY - safeRootY < minUndergroundClearance then
-            return nil
-        end
-        return safeRootY
+        -- Keep the lowest point of the entire vehicle 300 studs above
+        -- the sampled surface, not merely the assembly root.
+        return surfaceY + SKY_CLEARANCE + rootToBottomOffset
     end
 
     local function moveVehicleTo(destinationRootCFrame, duration, requireVehicleSeat)
@@ -2089,10 +2076,10 @@ local function teleportToPlayer(targetPlayer)
             activeTween = nil
         end
 
-        -- If interrupted below ground, bring the vehicle back up smoothly at
+        -- If interrupted in the sky, bring the vehicle down smoothly at
         -- its current X/Z. This recovery does not require the target to remain.
         if not success and vehicleRoot and vehicleRoot.Parent
-            and lastKnownGroundY and undergroundRootY then
+            and lastKnownGroundY and skyRootY then
             pcall(function()
                 local recoveryPosition = Vector3.new(
                     vehicleRoot.Position.X,
@@ -2165,7 +2152,7 @@ local function teleportToPlayer(targetPlayer)
             error("ต้องอยู่บนรถตลอดการเดินทาง")
         end
 
-        -- Disable collision only on this vehicle and its seated avatar.
+        -- Disable collision only on this vehicle and its seated avatar while travelling.
         -- Humanoid PlatformStand/WalkSpeed/Jump settings are never changed.
         local collisionParts = {}
         local collisionSeen = {}
@@ -2199,51 +2186,51 @@ local function teleportToPlayer(targetPlayer)
             vehicleRoot.Position.Y - rootToBottomOffset
         )
         lastKnownGroundY = startGroundY
-        undergroundRootY = getSafeUndergroundRootY(startGroundY)
-        if not undergroundRootY then
-            error("แผนที่ไม่มีระยะใต้ดินที่ปลอดภัยพอ")
+        skyRootY = getSkyRootY(startGroundY)
+        if not skyRootY then
+            error("ไม่สามารถคำนวณระดับความสูงเหนือพื้นได้")
         end
 
         local startPosition = Vector3.new(
             vehicleRoot.Position.X,
-            undergroundRootY,
+            skyRootY,
             vehicleRoot.Position.Z
         )
         local startRotation = vehicleRoot.CFrame.Rotation
-        local descendDistance = math.abs(vehicleRoot.Position.Y - undergroundRootY)
-        friendPanelHint.Text = "กำลังลงใต้ดินพร้อมรถ..."
+        local climbDistance = math.abs(vehicleRoot.Position.Y - skyRootY)
+        friendPanelHint.Text = "กำลังไต่ระดับขึ้นสู่ท้องฟ้า..."
         friendPanelHint.TextColor3 = COLORS.cyan
         if not moveVehicleTo(
             CFrame.new(startPosition) * startRotation,
-            descendDistance / travelSpeed,
+            climbDistance / travelSpeed,
             true
         ) then
-            error("การลงใต้ดินถูกขัดจังหวะ")
+            error("การไต่ระดับขึ้นฟ้าถูกขัดจังหวะ")
         end
 
         local landingTargetRoot, landingOffsetPosition, landingGroundY = getCurrentLanding()
         if not landingTargetRoot or not landingOffsetPosition then
             error("ไม่พบตำแหน่งเพื่อน")
         end
-        local targetUndergroundY = getSafeUndergroundRootY(landingGroundY)
-        if not targetUndergroundY then
-            error("ใต้ตำแหน่งเพื่อนไม่ปลอดภัย")
+        local targetSkyY = getSkyRootY(landingGroundY)
+        if not targetSkyY then
+            error("ไม่สามารถคำนวณระดับฟ้าเหนือจุดหมายได้")
         end
 
-        friendPanelHint.Text = "กำลังเคลื่อนรถใต้ดินไปหา " .. targetPlayer.DisplayName .. "..."
+        friendPanelHint.Text = "กำลังเดินทาง 200 กม./ชม. ไปหา " .. targetPlayer.DisplayName .. "..."
         friendPanelHint.TextColor3 = COLORS.cyan
 
-        local startUnderPosition = vehicleRoot.Position
-        local endUnderPosition = Vector3.new(
+        local startSkyPosition = vehicleRoot.Position
+        local endSkyPosition = Vector3.new(
             landingOffsetPosition.X,
-            targetUndergroundY,
+            targetSkyY,
             landingOffsetPosition.Z
         )
         local horizontalDistance = (
-            Vector3.new(endUnderPosition.X - startUnderPosition.X, 0, endUnderPosition.Z - startUnderPosition.Z)
+            Vector3.new(endSkyPosition.X - startSkyPosition.X, 0, endSkyPosition.Z - startSkyPosition.Z)
         ).Magnitude
         local segmentCount = math.clamp(math.ceil(horizontalDistance / 48), 1, 400)
-        local previousPosition = startUnderPosition
+        local previousPosition = startSkyPosition
 
         for index = 1, segmentCount do
             if not transitIsValid() then
@@ -2251,10 +2238,10 @@ local function teleportToPlayer(targetPlayer)
             end
 
             local alpha = index / segmentCount
-            local x = startUnderPosition.X
-                + (endUnderPosition.X - startUnderPosition.X) * alpha
-            local z = startUnderPosition.Z
-                + (endUnderPosition.Z - startUnderPosition.Z) * alpha
+            local x = startSkyPosition.X
+                + (endSkyPosition.X - startSkyPosition.X) * alpha
+            local z = startSkyPosition.Z
+                + (endSkyPosition.Z - startSkyPosition.Z) * alpha
             local expectedGroundY = startGroundY
                 + (landingGroundY - startGroundY) * alpha
             local sampleGroundY = findTeleportGroundY(
@@ -2263,9 +2250,9 @@ local function teleportToPlayer(targetPlayer)
                 expectedGroundY
             )
             lastKnownGroundY = sampleGroundY
-            local waypointY = getSafeUndergroundRootY(sampleGroundY)
+            local waypointY = getSkyRootY(sampleGroundY)
             if not waypointY then
-                error("เส้นทางใต้ดินมีจุดที่ไม่ปลอดภัย")
+                error("เส้นทางบนฟ้ามีจุดที่คำนวณระดับพื้นไม่ได้")
             end
 
             local waypoint = Vector3.new(x, waypointY, z)
@@ -2281,7 +2268,7 @@ local function teleportToPlayer(targetPlayer)
                 segmentDistance / travelSpeed,
                 true
             ) then
-                error("การเดินทางใต้ดินถูกขัดจังหวะ")
+                error("การเดินทางบนฟ้าถูกขัดจังหวะ")
             end
             previousPosition = waypoint
         end
@@ -2292,25 +2279,25 @@ local function teleportToPlayer(targetPlayer)
             error("ไม่พบตำแหน่งเพื่อนปลายทาง")
         end
         lastKnownGroundY = latestGroundY
-        local latestUndergroundY = getSafeUndergroundRootY(latestGroundY)
-        if not latestUndergroundY then
-            error("ตำแหน่งปลายทางไม่มีระยะใต้ดินที่ปลอดภัย")
+        local latestSkyY = getSkyRootY(latestGroundY)
+        if not latestSkyY then
+            error("ไม่สามารถคำนวณระดับฟ้าของจุดหมายได้")
         end
 
-        local latestUnderPosition = Vector3.new(
+        local latestSkyPosition = Vector3.new(
             latestLandingOffset.X,
-            latestUndergroundY,
+            latestSkyY,
             latestLandingOffset.Z
         )
-        local adjustmentDistance = (vehicleRoot.Position - latestUnderPosition).Magnitude
+        local adjustmentDistance = (vehicleRoot.Position - latestSkyPosition).Magnitude
         if adjustmentDistance > 1 then
-            local adjustmentDirection = latestUnderPosition - vehicleRoot.Position
+            local adjustmentDirection = latestSkyPosition - vehicleRoot.Position
             if not moveVehicleTo(
-                makeTeleportFacingCFrame(latestUnderPosition, adjustmentDirection, vehicleRoot.CFrame),
+                makeTeleportFacingCFrame(latestSkyPosition, adjustmentDirection, vehicleRoot.CFrame),
                 adjustmentDistance / travelSpeed,
                 true
             ) then
-                error("ปรับตำแหน่งรถใต้ดินไม่สำเร็จ")
+                error("ปรับตำแหน่งรถบนฟ้าไม่สำเร็จ")
             end
         end
 
@@ -2327,14 +2314,14 @@ local function teleportToPlayer(targetPlayer)
         )
         local emergeDistance = (vehicleRoot.Position - landingRootPosition).Magnitude
 
-        friendPanelHint.Text = "กำลังขึ้นจากใต้ดิน..."
+        friendPanelHint.Text = "กำลังลดระดับลงสู่พื้น..."
         friendPanelHint.TextColor3 = COLORS.cyan
         if not moveVehicleTo(
             emergeCFrame,
             emergeDistance / travelSpeed,
             true
         ) then
-            error("การขึ้นจากใต้ดินถูกขัดจังหวะ")
+            error("การลดระดับลงสู่พื้นถูกขัดจังหวะ")
         end
 
         completedSuccessfully = true
