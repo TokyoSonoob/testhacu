@@ -1,14 +1,18 @@
 --[[
-    SEAMUWW V30 - SKY ROUTE TO PLAYERS AND SAVED LOCATIONS / ระบบบิน / ยานพาหนะ / เครื่องมือ
-    LocalScript ไฟล์เดียว: GUI SeaMuww พร้อมระบบบิน บูสต์รถ ทะลุด้านหน้า OnWater ค้นหาผู้เล่น และเดินทางบนฟ้าด้วยรถเท่านั้น ความเร็วคงที่ 200 กม./ชม. ไม่มีเอฟเฟกต์ และไม่ล็อกสถานะ Humanoid พร้อมตรวจสอบไมโครโฟน
+    SEAMUWW V31 LOCAL - PHYSICS SKY AUTOPILOT TO PLAYERS AND SAVED LOCATIONS / ระบบบิน / ยานพาหนะ / เครื่องมือ
+    LocalScript ไฟล์เดียว: GUI SeaMuww พร้อมระบบบิน บูสต์รถ ทะลุด้านหน้า OnWater ค้นหาผู้เล่น และระบบขับรถบินด้วยฟิสิกส์จริง ความเร็วเป้าหมาย 200 กม./ชม. พร้อมตรวจสอบไมโครโฟน
 
     Install in StarterPlayer > StarterPlayerScripts.
 
-    Sky Vehicle Travel:
+    Physics Sky Autopilot:
       - Only available while seated in a detected vehicle.
-      - Moves the complete vehicle model above the map, travels through the sky, then descends near the selected player.
-      - Uses a fixed travel speed of 200 km/h (converted using this script's speed readout scale).
-      - No world VFX and no Humanoid movement/state changes; restores saved collisions on exit.
+      - Uses LinearVelocity and AlignOrientation to physically fly the existing vehicle.
+      - Accelerates smoothly toward 200 km/h, climbs to 300 studs above sampled ground,
+        follows a terrain-aware route, then slows down and lands at the selected destination.
+      - Does not use PivotTo, CFrame tweening, or per-frame position snapping for travel.
+      - LocalScript-only: relies on Roblox automatic network ownership for the seated vehicle.
+        A client script cannot force server network ownership; server-owned vehicles may rubber-band.
+      - Keeps vehicle collision enabled and does not alter Humanoid movement states.
 
     Fly:
       W/A/S/D = horizontal movement relative to camera
@@ -1857,6 +1861,7 @@ local function teleportToPlayer(targetPlayer, locationData)
     local function showTeleportError(message)
         friendPanelHint.Text = message
         friendPanelHint.TextColor3 = COLORS.red
+        STATE.teleportInProgress = false
         return false
     end
 
@@ -1879,8 +1884,7 @@ local function teleportToPlayer(targetPlayer, locationData)
         return showTeleportError("ตัวละครของคุณยังไม่พร้อม")
     end
 
-    -- This feature is intentionally vehicle-only. Never move the character
-    -- independently from the car or alter Humanoid movement/physics states.
+    -- The vehicle remains the player's current vehicle for the entire route.
     local vehicle, vehicleError = getTeleportVehicleContext(humanoid)
     if not vehicle then
         return showTeleportError(vehicleError or "ต้องนั่งอยู่ในรถก่อน")
@@ -1895,10 +1899,6 @@ local function teleportToPlayer(targetPlayer, locationData)
     if vehicleRoot == characterRoot then
         return showTeleportError("ไม่สามารถใช้ตัวละครเป็นแกนหลักของรถได้")
     end
-
-    -- Fixed cruise speed requested by the user: 200 km/h.
-    -- The existing vehicle HUD uses 1.008 km/h per stud/second.
-    local travelSpeed = 200 / 1.008
 
     local targetCharacter = nil
     if not isLocation then
@@ -1924,38 +1924,20 @@ local function teleportToPlayer(targetPlayer, locationData)
         return showTeleportError("อ่านขนาดรถไม่สำเร็จ ลองลงจากรถแล้วขึ้นใหม่")
     end
 
-    local pivotOk, rootInPivot = pcall(function()
-        return vehicleModel:GetPivot():ToObjectSpace(vehicleRoot.CFrame)
-    end)
-    if not pivotOk or typeof(rootInPivot) ~= "CFrame" then
-        return showTeleportError("อ่านตำแหน่งหลักของรถไม่สำเร็จ")
-    end
-
     if flight.active then
         stopFlight()
     end
 
-    local activeTween = nil
-    local originalCollisions = {}
-    local lastKnownGroundY = nil
-    local completedSuccessfully = false
-    local rootToBottomOffset = 0
-    local skyRootY = nil
-    local landingOffset = 14
+    -- LocalScript-only mode: Roblox controls vehicle network ownership.
+    -- This script intentionally does not call server-only SetNetworkOwner APIs.
+    STATE.teleportInProgress = true
+    friendPanelHint.Text = "กำลังเริ่มระบบขับรถบิน..."
+    friendPanelHint.TextColor3 = COLORS.cyan
+
+    local travelSpeed = 200 / 1.008
     local SKY_CLEARANCE = 300
-
-    rootToBottomOffset = vehicleRoot.Position.Y - vehicleBottomY
-
-    local vehicleAssemblyRoots = {}
-    local vehicleAssemblySeen = {}
-    for _, part in ipairs(vehicleParts) do
-        local assemblyRoot = part.AssemblyRootPart or part
-        if assemblyRoot and not vehicleAssemblySeen[assemblyRoot] then
-            vehicleAssemblySeen[assemblyRoot] = true
-            table.insert(vehicleAssemblyRoots, assemblyRoot)
-        end
-    end
-
+    local rootToBottomOffset = vehicleRoot.Position.Y - vehicleBottomY
+    local landingOffset = 14
     local boundingBoxSize = vehicleRoot.Size
     local modelBoundsOk, modelBoundsSize = pcall(function()
         local _, size = vehicleModel:GetBoundingBox()
@@ -1966,9 +1948,17 @@ local function teleportToPlayer(targetPlayer, locationData)
     end
     landingOffset = math.max(14, boundingBoxSize.Z * 0.5 + 8)
 
-    STATE.teleportInProgress = true
-    friendPanelHint.Text = "กำลังเดินทางบนฟ้า 200 กม./ชม...."
-    friendPanelHint.TextColor3 = COLORS.cyan
+    local teleportIgnoreList = {character, vehicleModel}
+    if targetCharacter then
+        table.insert(teleportIgnoreList, targetCharacter)
+    end
+
+    local lastKnownGroundY = nil
+    local startGroundY = nil
+    local completedSuccessfully = false
+    local controllerAttachment = nil
+    local linearVelocity = nil
+    local alignOrientation = nil
 
     local function transitIsValid()
         local destinationValid = isLocation or (
@@ -1999,92 +1989,136 @@ local function teleportToPlayer(targetPlayer, locationData)
         if type(surfaceY) ~= "number" or surfaceY ~= surfaceY then
             return nil
         end
-
-        -- Keep the lowest point of the entire vehicle 300 studs above
-        -- the sampled surface, not merely the assembly root.
         return surfaceY + SKY_CLEARANCE + rootToBottomOffset
     end
 
-    local function moveVehicleTo(destinationRootCFrame, duration, requireVehicleSeat)
-        if not vehicleModel or not vehicleModel.Parent
-            or not vehicleRoot or not vehicleRoot.Parent then
-            return false
+    local function setVehicleFacing(direction)
+        if not alignOrientation or not alignOrientation.Parent then
+            return
         end
-        if requireVehicleSeat and not transitIsValid() then
-            return false
+        local flatDirection = Vector3.new(direction.X, 0, direction.Z)
+        if flatDirection.Magnitude < 0.05 then
+            local look = vehicleRoot.CFrame.LookVector
+            flatDirection = Vector3.new(look.X, 0, look.Z)
+        end
+        if flatDirection.Magnitude < 0.05 then
+            flatDirection = Vector3.new(0, 0, -1)
         end
 
-        local startRootCFrame = vehicleRoot.CFrame
+        local pitch = math.clamp(direction.Y, -0.22, 0.22)
+        local horizontalScale = math.sqrt(math.max(0, 1 - pitch * pitch))
+        local facing = (flatDirection.Unit * horizontalScale + Vector3.yAxis * pitch).Unit
+        alignOrientation.CFrame = CFrame.lookAt(Vector3.zero, facing, Vector3.yAxis)
+    end
+
+    local function approach(current, target, amount)
+        if current < target then
+            return math.min(target, current + amount)
+        end
+        return math.max(target, current - amount)
+    end
+
+    local function driveTo(destination, maxSpeed, acceleration, tolerance, requireSeat)
         local startedAt = os.clock()
-        local moveDuration = math.max(duration, 0.04)
+        local initialDistance = (destination - vehicleRoot.Position).Magnitude
+        local timeout = math.max(18, initialDistance / math.max(maxSpeed, 1) * 3 + 12)
+        local commandedSpeed = 0
 
-        while true do
-            if requireVehicleSeat and not transitIsValid() then
+        while os.clock() - startedAt < timeout do
+            if not vehicleRoot.Parent or not linearVelocity or not linearVelocity.Parent then
+                return false
+            end
+            if requireSeat and not transitIsValid() then
                 return false
             end
 
-            local alpha = math.clamp((os.clock() - startedAt) / moveDuration, 0, 1)
-            local desiredRootCFrame = startRootCFrame:Lerp(destinationRootCFrame, alpha)
-            local desiredPivot = desiredRootCFrame * rootInPivot:Inverse()
-            local movedOk = pcall(function()
-                vehicleModel:PivotTo(desiredPivot)
-                -- Freeze only vehicle assembly drift while the model is moved.
-                -- No Humanoid movement or state properties are changed.
-                for _, assemblyRoot in ipairs(vehicleAssemblyRoots) do
-                    if assemblyRoot and assemblyRoot.Parent and not assemblyRoot.Anchored then
-                        assemblyRoot.AssemblyLinearVelocity = Vector3.zero
-                        assemblyRoot.AssemblyAngularVelocity = Vector3.zero
-                    end
+            local deltaTime = RunService.Heartbeat:Wait()
+            local offset = destination - vehicleRoot.Position
+            local distance = offset.Magnitude
+            local actualSpeed = vehicleRoot.AssemblyLinearVelocity.Magnitude
+
+            if distance <= tolerance and actualSpeed <= 7 then
+                linearVelocity.VectorVelocity = Vector3.zero
+                return true
+            end
+
+            if distance <= tolerance then
+                commandedSpeed = approach(commandedSpeed, 0, acceleration * deltaTime)
+                linearVelocity.VectorVelocity = Vector3.zero
+            else
+                local direction = offset.Unit
+                local targetSpeed = math.min(
+                    maxSpeed,
+                    math.sqrt(2 * acceleration * math.max(distance - tolerance, 0))
+                )
+                commandedSpeed = approach(commandedSpeed, targetSpeed, acceleration * deltaTime)
+                linearVelocity.VectorVelocity = direction * commandedSpeed
+                setVehicleFacing(direction)
+            end
+        end
+
+        return false
+    end
+
+    local function drivePath(path, maxSpeed, acceleration)
+        if #path < 2 then
+            return true
+        end
+
+        local totalDistance = 0
+        for index = 2, #path do
+            totalDistance += (path[index] - path[index - 1]).Magnitude
+        end
+
+        local startedAt = os.clock()
+        local timeout = math.max(30, totalDistance / math.max(maxSpeed, 1) * 3 + 25)
+        local pathIndex = 2
+        local commandedSpeed = 0
+
+        while os.clock() - startedAt < timeout do
+            if not transitIsValid() then
+                return false
+            end
+
+            local deltaTime = RunService.Heartbeat:Wait()
+            local target = path[pathIndex]
+            local offset = target - vehicleRoot.Position
+            local distance = offset.Magnitude
+
+            -- Look ahead to the next terrain sample so the car does not stop
+            -- at every waypoint and can make smooth continuous turns.
+            while pathIndex < #path and distance < 85 do
+                pathIndex += 1
+                target = path[pathIndex]
+                offset = target - vehicleRoot.Position
+                distance = offset.Magnitude
+            end
+
+            local isFinal = pathIndex == #path
+            local actualSpeed = vehicleRoot.AssemblyLinearVelocity.Magnitude
+            if isFinal and distance <= 7 and actualSpeed <= 8 then
+                linearVelocity.VectorVelocity = Vector3.zero
+                return true
+            end
+
+            if distance > 0.05 then
+                local direction = offset.Unit
+                local targetSpeed = maxSpeed
+                if isFinal then
+                    targetSpeed = math.min(
+                        maxSpeed,
+                        math.sqrt(2 * acceleration * math.max(distance - 7, 0))
+                    )
                 end
-            end)
-            if not movedOk then
-                return false
+                commandedSpeed = approach(commandedSpeed, targetSpeed, acceleration * deltaTime)
+                linearVelocity.VectorVelocity = direction * commandedSpeed
+                setVehicleFacing(direction)
+            else
+                linearVelocity.VectorVelocity = Vector3.zero
             end
-
-            if alpha >= 1 then
-                break
-            end
-            RunService.Heartbeat:Wait()
         end
 
-        return vehicleModel.Parent ~= nil
-            and vehicleRoot.Parent ~= nil
-            and (not requireVehicleSeat or transitIsValid())
-    end
-
-    local function movePartTo(part, destinationCFrame, duration)
-        if not part or not part.Parent then
-            return false
-        end
-        local ok, tween = pcall(function()
-            return TweenService:Create(
-                part,
-                TweenInfo.new(math.max(duration, 0.04), Enum.EasingStyle.Linear, Enum.EasingDirection.InOut),
-                {CFrame = destinationCFrame}
-            )
-        end)
-        if not ok or not tween then
-            return false
-        end
-        activeTween = tween
-        local playOk = pcall(function() tween:Play() end)
-        if not playOk then
-            activeTween = nil
-            return false
-        end
-        while tween.PlaybackState == Enum.PlaybackState.Playing do
-            RunService.Heartbeat:Wait()
-        end
-        local completed = tween.PlaybackState == Enum.PlaybackState.Completed
-        if activeTween == tween then
-            activeTween = nil
-        end
-        return completed and part.Parent ~= nil
-    end
-
-    local teleportIgnoreList = {character, vehicleModel}
-    if targetCharacter then
-        table.insert(teleportIgnoreList, targetCharacter)
+        return false
     end
 
     local function getCurrentLanding()
@@ -2122,142 +2156,67 @@ local function teleportToPlayer(targetPlayer, locationData)
         return liveTargetRoot, offsetPosition, groundY
     end
 
-    local function restoreTransitState(success)
-        if activeTween then
-            pcall(function() activeTween:Cancel() end)
-            activeTween = nil
-        end
-
-        -- If interrupted in the sky, bring the vehicle down smoothly at
-        -- its current X/Z. This recovery does not require the target to remain.
-        if not success and vehicleRoot and vehicleRoot.Parent
-            and lastKnownGroundY and skyRootY then
-            pcall(function()
-                local recoveryPosition = Vector3.new(
-                    vehicleRoot.Position.X,
-                    lastKnownGroundY + rootToBottomOffset,
-                    vehicleRoot.Position.Z
-                )
-                local recoveryDistance = (vehicleRoot.Position - recoveryPosition).Magnitude
-                if recoveryDistance > 0.75 then
-                    moveVehicleTo(
-                        makeTeleportFacingCFrame(
-                            recoveryPosition,
-                            vehicleRoot.CFrame.LookVector,
-                            vehicleRoot.CFrame
-                        ),
-                        recoveryDistance / math.max(travelSpeed, 1),
-                        false
-                    )
-                end
-            end)
-        end
-
-        -- If the driver left the seat during travel, recover the avatar too.
-        if not success and humanoid and humanoid.Parent and humanoid.Health > 0
-            and characterRoot and characterRoot.Parent
-            and humanoid.SeatPart ~= seatPart and lastKnownGroundY then
-            pcall(function()
-                local characterGroundY = findTeleportGroundY(
-                    Vector3.new(characterRoot.Position.X, lastKnownGroundY, characterRoot.Position.Z),
-                    {character, vehicleModel},
-                    lastKnownGroundY
-                )
-                local characterOffset = humanoid.HipHeight + characterRoot.Size.Y * 0.5
-                local characterSurfacePosition = Vector3.new(
-                    characterRoot.Position.X,
-                    characterGroundY + characterOffset,
-                    characterRoot.Position.Z
-                )
-                local distance = (characterRoot.Position - characterSurfacePosition).Magnitude
-                if distance > 0.75 then
-                    movePartTo(
-                        characterRoot,
-                        CFrame.new(characterSurfacePosition) * characterRoot.CFrame.Rotation,
-                        distance / math.max(travelSpeed, 1),
-                        false
-                    )
-                end
-            end)
-        end
-
-        for part, wasCollidable in pairs(originalCollisions) do
-            if part and part.Parent then
-                pcall(function()
-                    part.CanCollide = wasCollidable
-                end)
-            end
-        end
-        table.clear(originalCollisions)
-
-        if vehicleRoot and vehicleRoot.Parent then
-            pcall(function()
-                vehicleRoot.AssemblyLinearVelocity = Vector3.zero
-                vehicleRoot.AssemblyAngularVelocity = Vector3.zero
-            end)
-        end
-        STATE.teleportInProgress = false
-    end
-
     local succeeded, failureReason = pcall(function()
         if not transitIsValid() then
             error("ต้องอยู่บนรถตลอดการเดินทาง")
         end
 
-        -- Disable collision only on this vehicle and its seated avatar while travelling.
-        -- Humanoid PlatformStand/WalkSpeed/Jump settings are never changed.
-        local collisionParts = {}
-        local collisionSeen = {}
-        local function addCollisionPart(part)
-            if part and part:IsA("BasePart") and not collisionSeen[part] then
-                collisionSeen[part] = true
-                table.insert(collisionParts, part)
-            end
-        end
-        for _, part in ipairs(vehicleParts) do
-            addCollisionPart(part)
-        end
-        for _, descendant in ipairs(character:GetDescendants()) do
-            addCollisionPart(descendant)
-        end
-        for _, part in ipairs(collisionParts) do
-            originalCollisions[part] = part.CanCollide
-            pcall(function()
-                part.CanCollide = false
-            end)
+        local mass = vehicleRoot.AssemblyMass
+        if type(mass) ~= "number" or mass ~= mass or mass <= 0 or mass == math.huge then
+            mass = 1
         end
 
-        pcall(function()
-            vehicleRoot.AssemblyLinearVelocity = Vector3.zero
-            vehicleRoot.AssemblyAngularVelocity = Vector3.zero
-        end)
+        controllerAttachment = Instance.new("Attachment")
+        controllerAttachment.Name = "SeaMuwwV31FlightAttachment"
+        controllerAttachment.Parent = vehicleRoot
 
-        local startGroundY = findTeleportGroundY(
+        linearVelocity = Instance.new("LinearVelocity")
+        linearVelocity.Name = "SeaMuwwV31FlightVelocity"
+        linearVelocity.Attachment0 = controllerAttachment
+        linearVelocity.RelativeTo = Enum.ActuatorRelativeTo.World
+        linearVelocity.VelocityConstraintMode = Enum.VelocityConstraintMode.Vector
+        linearVelocity.VectorVelocity = Vector3.zero
+        linearVelocity.ForceLimitsEnabled = true
+        linearVelocity.MaxAxesForce = Vector3.new(mass * 140, mass * 450, mass * 140)
+        linearVelocity.Parent = vehicleRoot
+
+        alignOrientation = Instance.new("AlignOrientation")
+        alignOrientation.Name = "SeaMuwwV31FlightOrientation"
+        alignOrientation.Mode = Enum.OrientationAlignmentMode.OneAttachment
+        alignOrientation.Attachment0 = controllerAttachment
+        alignOrientation.CFrame = vehicleRoot.CFrame.Rotation
+        alignOrientation.RigidityEnabled = false
+        alignOrientation.Responsiveness = 7
+        alignOrientation.MaxAngularVelocity = 2.5
+        alignOrientation.MaxTorque = mass * 100000
+        alignOrientation.Parent = vehicleRoot
+
+        local initialVelocity = vehicleRoot.AssemblyLinearVelocity
+        if initialVelocity.Magnitude > 2 then
+            linearVelocity.VectorVelocity = initialVelocity
+        end
+
+        startGroundY = findTeleportGroundY(
             vehicleRoot.Position,
             {character, vehicleModel},
             vehicleRoot.Position.Y - rootToBottomOffset
         )
         lastKnownGroundY = startGroundY
-        skyRootY = getSkyRootY(startGroundY)
-        if not skyRootY then
+        local startSkyY = getSkyRootY(startGroundY)
+        if not startSkyY then
             error("ไม่สามารถคำนวณระดับความสูงเหนือพื้นได้")
         end
 
-        local startPosition = Vector3.new(
+        friendPanelHint.Text = "กำลังบินขึ้น..."
+        friendPanelHint.TextColor3 = COLORS.cyan
+
+        local startSkyPosition = Vector3.new(
             vehicleRoot.Position.X,
-            skyRootY,
+            startSkyY,
             vehicleRoot.Position.Z
         )
-        local startRotation = vehicleRoot.CFrame.Rotation
-        local climbDistance = math.abs(vehicleRoot.Position.Y - skyRootY)
-        friendPanelHint.Text = "กำลังไต่ระดับขึ้นสู่ท้องฟ้า..."
-        friendPanelHint.TextColor3 = COLORS.cyan
-        if not moveVehicleTo(
-            CFrame.new(startPosition) * startRotation,
-            climbDistance / travelSpeed,
-            true
-        ) then
-            error("การไต่ระดับขึ้นฟ้าถูกขัดจังหวะ")
+        if not driveTo(startSkyPosition, 28, 24, 5, true) then
+            error("บินขึ้นไม่สำเร็จ หรือรถถูกควบคุมโดยระบบอื่น")
         end
 
         local landingTargetRoot, landingOffsetPosition, landingGroundY = getCurrentLanding()
@@ -2269,33 +2228,25 @@ local function teleportToPlayer(targetPlayer, locationData)
             error("ไม่สามารถคำนวณระดับฟ้าเหนือจุดหมายได้")
         end
 
-        friendPanelHint.Text = "กำลังเดินทาง 200 กม./ชม. ไป " .. destinationName .. "..."
-        friendPanelHint.TextColor3 = COLORS.cyan
-
-        local startSkyPosition = vehicleRoot.Position
-        local endSkyPosition = Vector3.new(
+        local skyStart = vehicleRoot.Position
+        local skyEnd = Vector3.new(
             landingOffsetPosition.X,
             targetSkyY,
             landingOffsetPosition.Z
         )
-        local horizontalDistance = (
-            Vector3.new(endSkyPosition.X - startSkyPosition.X, 0, endSkyPosition.Z - startSkyPosition.Z)
+        local horizontalDistance = Vector3.new(
+            skyEnd.X - skyStart.X,
+            0,
+            skyEnd.Z - skyStart.Z
         ).Magnitude
-        local segmentCount = math.clamp(math.ceil(horizontalDistance / 48), 1, 400)
-        local previousPosition = startSkyPosition
+        local segmentCount = math.clamp(math.ceil(horizontalDistance / 150), 1, 250)
+        local path = {skyStart}
 
         for index = 1, segmentCount do
-            if not transitIsValid() then
-                error("ออกจากรถหรือการเดินทางถูกขัดจังหวะ")
-            end
-
             local alpha = index / segmentCount
-            local x = startSkyPosition.X
-                + (endSkyPosition.X - startSkyPosition.X) * alpha
-            local z = startSkyPosition.Z
-                + (endSkyPosition.Z - startSkyPosition.Z) * alpha
-            local expectedGroundY = startGroundY
-                + (landingGroundY - startGroundY) * alpha
+            local x = skyStart.X + (skyEnd.X - skyStart.X) * alpha
+            local z = skyStart.Z + (skyEnd.Z - skyStart.Z) * alpha
+            local expectedGroundY = startGroundY + (landingGroundY - startGroundY) * alpha
             local sampleGroundY = findTeleportGroundY(
                 Vector3.new(x, expectedGroundY, z),
                 teleportIgnoreList,
@@ -2306,31 +2257,22 @@ local function teleportToPlayer(targetPlayer, locationData)
             if not waypointY then
                 error("เส้นทางบนฟ้ามีจุดที่คำนวณระดับพื้นไม่ได้")
             end
-
-            local waypoint = Vector3.new(x, waypointY, z)
-            local direction = waypoint - previousPosition
-            local waypointCFrame = makeTeleportFacingCFrame(
-                waypoint,
-                direction,
-                vehicleRoot.CFrame
-            )
-            local segmentDistance = (waypoint - previousPosition).Magnitude
-            if not moveVehicleTo(
-                waypointCFrame,
-                segmentDistance / travelSpeed,
-                true
-            ) then
-                error("การเดินทางบนฟ้าถูกขัดจังหวะ")
-            end
-            previousPosition = waypoint
+            table.insert(path, Vector3.new(x, waypointY, z))
         end
 
-        -- Re-read the selected player's position before the vehicle emerges.
+        friendPanelHint.Text = "กำลังบิน 200 กม./ชม. ไป " .. destinationName .. "..."
+        friendPanelHint.TextColor3 = COLORS.cyan
+
+        if not drivePath(path, travelSpeed, 42) then
+            error("การบินถูกขัดจังหวะ หรือระบบควบคุมรถไม่ตอบสนอง")
+        end
+
         local latestTargetRoot, latestLandingOffset, latestGroundY = getCurrentLanding()
         if (not isLocation and not latestTargetRoot) or not latestLandingOffset then
             error("ไม่พบตำแหน่งปลายทาง")
         end
         lastKnownGroundY = latestGroundY
+
         local latestSkyY = getSkyRootY(latestGroundY)
         if not latestSkyY then
             error("ไม่สามารถคำนวณระดับฟ้าของจุดหมายได้")
@@ -2341,15 +2283,9 @@ local function teleportToPlayer(targetPlayer, locationData)
             latestSkyY,
             latestLandingOffset.Z
         )
-        local adjustmentDistance = (vehicleRoot.Position - latestSkyPosition).Magnitude
-        if adjustmentDistance > 1 then
-            local adjustmentDirection = latestSkyPosition - vehicleRoot.Position
-            if not moveVehicleTo(
-                makeTeleportFacingCFrame(latestSkyPosition, adjustmentDirection, vehicleRoot.CFrame),
-                adjustmentDistance / travelSpeed,
-                true
-            ) then
-                error("ปรับตำแหน่งรถบนฟ้าไม่สำเร็จ")
+        if (vehicleRoot.Position - latestSkyPosition).Magnitude > 6 then
+            if not driveTo(latestSkyPosition, 85, 35, 5, true) then
+                error("ปรับแนวรถเหนือจุดหมายไม่สำเร็จ")
             end
         end
 
@@ -2358,35 +2294,76 @@ local function teleportToPlayer(targetPlayer, locationData)
             latestGroundY + rootToBottomOffset,
             latestLandingOffset.Z
         )
-        local faceDirection = latestTargetRoot
+        local descentDirection = latestTargetRoot
             and (latestTargetRoot.Position - landingRootPosition)
             or vehicleRoot.CFrame.LookVector
-        local emergeCFrame = makeTeleportFacingCFrame(
-            landingRootPosition,
-            faceDirection,
-            vehicleRoot.CFrame
-        )
-        local emergeDistance = (vehicleRoot.Position - landingRootPosition).Magnitude
+        setVehicleFacing(descentDirection)
 
-        friendPanelHint.Text = "กำลังลดระดับลงสู่พื้น..."
+        friendPanelHint.Text = "กำลังลดระดับลง..."
         friendPanelHint.TextColor3 = COLORS.cyan
-        if not moveVehicleTo(
-            emergeCFrame,
-            emergeDistance / travelSpeed,
-            true
-        ) then
-            error("การลดระดับลงสู่พื้นถูกขัดจังหวะ")
+        if not driveTo(landingRootPosition, 20, 24, 5, true) then
+            error("การลงจอดถูกขัดจังหวะ")
+        end
+
+        linearVelocity.VectorVelocity = Vector3.zero
+        local settleStart = os.clock()
+        while os.clock() - settleStart < 0.35 do
+            if not transitIsValid() then
+                error("ออกจากรถระหว่างลงจอด")
+            end
+            RunService.Heartbeat:Wait()
         end
 
         completedSuccessfully = true
     end)
 
-    restoreTransitState(succeeded and completedSuccessfully)
+    -- On an interrupted trip, attempt a physics-controlled descent at the
+    -- current horizontal position. Never snap the car back with PivotTo.
+    if not succeeded or not completedSuccessfully then
+        if linearVelocity and linearVelocity.Parent
+            and vehicleRoot and vehicleRoot.Parent
+            and humanoid and humanoid.Parent
+            and humanoid.SeatPart == seatPart then
+            pcall(function()
+                local recoveryGroundY = findTeleportGroundY(
+                    vehicleRoot.Position,
+                    {character, vehicleModel},
+                    lastKnownGroundY or startGroundY or vehicleRoot.Position.Y
+                )
+                local recoveryPosition = Vector3.new(
+                    vehicleRoot.Position.X,
+                    recoveryGroundY + rootToBottomOffset,
+                    vehicleRoot.Position.Z
+                )
+                driveTo(recoveryPosition, 18, 22, 6, false)
+                linearVelocity.VectorVelocity = Vector3.zero
+            end)
+        end
+    end
+
+    if linearVelocity and linearVelocity.Parent then
+        pcall(function()
+            linearVelocity.VectorVelocity = Vector3.zero
+            linearVelocity:Destroy()
+        end)
+    end
+    if alignOrientation and alignOrientation.Parent then
+        pcall(function()
+            alignOrientation:Destroy()
+        end)
+    end
+    if controllerAttachment and controllerAttachment.Parent then
+        pcall(function()
+            controllerAttachment:Destroy()
+        end)
+    end
+
+    STATE.teleportInProgress = false
 
     if not succeeded or not completedSuccessfully then
         local message = typeof(failureReason) == "string"
             and string.sub(failureReason, 1, 140)
-            or "เดินทางไม่สำเร็จ ระบบคืนรถกลับสู่พื้นแล้ว"
+            or "เดินทางไม่สำเร็จ รถหยุดระบบบินแล้ว"
         return showTeleportError(message)
     end
 
