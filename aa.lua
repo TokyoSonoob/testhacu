@@ -1,5 +1,5 @@
 --[[
-    SEAMUWW V20 - ระบบบิน / ยานพาหนะ / เครื่องมือ
+    SEAMUWW V21 - GLASS UI / ระบบบิน / ยานพาหนะ / เครื่องมือ
     LocalScript ไฟล์เดียว: GUI SeaMuww พร้อมระบบบิน บูสต์รถ ทะลุด้านหน้า OnWater ค้นหาผู้เล่น และตรวจสอบไมโครโฟน
 
     Install in StarterPlayer > StarterPlayerScripts.
@@ -63,9 +63,9 @@ end
 
 --// THEME --------------------------------------------------------------------
 local COLORS = {
-    panel = Color3.fromRGB(7, 8, 16),
-    panelTop = Color3.fromRGB(18, 14, 34),
-    panelInner = Color3.fromRGB(16, 19, 34),
+    panel = Color3.fromRGB(8, 10, 22),
+    panelTop = Color3.fromRGB(22, 18, 43),
+    panelInner = Color3.fromRGB(18, 25, 47),
     purple = Color3.fromRGB(157, 92, 255),
     purpleDark = Color3.fromRGB(91, 58, 158),
     blue = Color3.fromRGB(69, 130, 255),
@@ -95,8 +95,9 @@ frame.Name = "MainFrame"
 frame.Active = true
 frame.AnchorPoint = Vector2.new(0, 0)
 frame.BackgroundColor3 = COLORS.panel
+frame.BackgroundTransparency = 0.38
 frame.BorderSizePixel = 0
-frame.Position = UDim2.new(0.04, 0, 0.08, 0)
+frame.Position = UDim2.new(0.04, -16, 0.08, 12)
 frame.Size = UDim2.fromOffset(340, 526)
 frame.ClipsDescendants = true
 frame.ZIndex = 1
@@ -164,18 +165,46 @@ do
     })
     gradient.Rotation = 28
     gradient.Parent = frame
+    TweenService:Create(
+        gradient,
+        TweenInfo.new(12, Enum.EasingStyle.Linear, Enum.EasingDirection.InOut, -1, true),
+        {Rotation = 208}
+    ):Play()
 end
 
 local frameStroke = Instance.new("UIStroke")
 frameStroke.Color = COLORS.blue
-frameStroke.Thickness = 1.5
-frameStroke.Transparency = 0.18
+frameStroke.Thickness = 1.7
+frameStroke.Transparency = 0.16
 frameStroke.Parent = frame
+
+local glowStroke = Instance.new("UIStroke")
+glowStroke.Color = COLORS.purple
+glowStroke.Thickness = 4
+glowStroke.Transparency = 0.72
+glowStroke.Parent = frame
+TweenService:Create(
+    glowStroke,
+    TweenInfo.new(1.45, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true),
+    {Transparency = 0.42, Thickness = 6}
+):Play()
+TweenService:Create(
+    frameStroke,
+    TweenInfo.new(2.2, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true),
+    {Color = COLORS.cyan, Transparency = 0.42, Thickness = 2.2}
+):Play()
+
+TweenService:Create(
+    frame,
+    TweenInfo.new(0.48, Enum.EasingStyle.Back, Enum.EasingDirection.Out),
+    {Position = UDim2.new(0.04, 0, 0.08, 0), BackgroundTransparency = 0.38}
+):Play()
 
 local topBar = Instance.new("Frame")
 topBar.Name = "TopBar"
 topBar.Active = true
 topBar.BackgroundColor3 = COLORS.panelTop
+topBar.BackgroundTransparency = 0.24
 topBar.BorderSizePixel = 0
 topBar.Size = UDim2.new(1, 0, 0, 54)
 topBar.ZIndex = 4
@@ -194,6 +223,11 @@ do
     })
     gradient.Rotation = 0
     gradient.Parent = topBar
+    TweenService:Create(
+        gradient,
+        TweenInfo.new(8, Enum.EasingStyle.Linear, Enum.EasingDirection.InOut, -1, true),
+        {Rotation = 180}
+    ):Play()
 end
 
 local title = Instance.new("TextLabel")
@@ -202,7 +236,7 @@ title.BackgroundTransparency = 1
 title.Position = UDim2.fromOffset(16, 7)
 title.Size = UDim2.fromOffset(190, 24)
 title.Font = Enum.Font.GothamBold
-title.Text = "SeaMuww"
+title.Text = "SeaMuww  /  V21"
 title.TextColor3 = COLORS.text
 title.TextSize = 18
 title.TextXAlignment = Enum.TextXAlignment.Left
@@ -215,26 +249,30 @@ subtitle.BackgroundTransparency = 1
 subtitle.Position = UDim2.fromOffset(17, 31)
 subtitle.Size = UDim2.fromOffset(210, 14)
 subtitle.Font = Enum.Font.GothamMedium
-subtitle.Text = "FLIGHT  •  DRIVE  •  TOOLS"
+subtitle.Text = "GLASS UI  •  FLIGHT  •  DRIVE"
 subtitle.TextColor3 = COLORS.cyan
 subtitle.TextSize = 8
 subtitle.TextXAlignment = Enum.TextXAlignment.Left
 subtitle.ZIndex = 5
 subtitle.Parent = topBar
 
-do
-    local dot = Instance.new("Frame")
-    dot.Name = "StatusDot"
-    dot.Position = UDim2.new(1, -69, 0, 21)
-    dot.Size = UDim2.fromOffset(7, 7)
-    dot.BackgroundColor3 = COLORS.cyan
-    dot.BorderSizePixel = 0
-    dot.ZIndex = 5
-    dot.Parent = topBar
-    local corner = Instance.new("UICorner")
-    corner.CornerRadius = UDim.new(1, 0)
-    corner.Parent = dot
-end
+local statusDot = Instance.new("Frame")
+statusDot.Name = "StatusDot"
+statusDot.AnchorPoint = Vector2.new(0.5, 0.5)
+statusDot.Position = UDim2.new(1, -69, 0, 24)
+statusDot.Size = UDim2.fromOffset(7, 7)
+statusDot.BackgroundColor3 = COLORS.cyan
+statusDot.BorderSizePixel = 0
+statusDot.ZIndex = 5
+statusDot.Parent = topBar
+local statusDotCorner = Instance.new("UICorner")
+statusDotCorner.CornerRadius = UDim.new(1, 0)
+statusDotCorner.Parent = statusDot
+TweenService:Create(
+    statusDot,
+    TweenInfo.new(0.85, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true),
+    {Size = UDim2.fromOffset(10, 10), BackgroundTransparency = 0.42}
+):Play()
 
 local collapseButton = Instance.new("TextButton")
 collapseButton.Name = "Collapse"
@@ -265,7 +303,13 @@ do
     accent.Parent = topBar
     local gradient = Instance.new("UIGradient")
     gradient.Color = ColorSequence.new(COLORS.purple, COLORS.cyan)
+    gradient.Offset = Vector2.new(-1, 0)
     gradient.Parent = accent
+    TweenService:Create(
+        gradient,
+        TweenInfo.new(2.3, Enum.EasingStyle.Linear, Enum.EasingDirection.InOut, -1, false),
+        {Offset = Vector2.new(1, 0)}
+    ):Play()
 end
 
 local body = Instance.new("Frame")
@@ -301,12 +345,12 @@ do
         card.Position = position
         card.Size = size
         card.BackgroundColor3 = COLORS.panelInner
-        card.BackgroundTransparency = 0.10
+        card.BackgroundTransparency = 0.48
         card.BorderSizePixel = 0
         card.ZIndex = 1
         card.Parent = body
         addCorner(card, 13)
-        addStroke(card, COLORS.purpleDark, 0.72)
+        addStroke(card, COLORS.purpleDark, 0.58)
 
         local gradient = Instance.new("UIGradient")
         gradient.Color = ColorSequence.new({
@@ -328,6 +372,7 @@ local function makeButton(name, text, position, size, background)
     button.Position = position
     button.Size = size
     button.BackgroundColor3 = background or COLORS.button
+    button.BackgroundTransparency = 0.34
     button.BorderSizePixel = 0
     button.AutoButtonColor = false
     button.Font = Enum.Font.GothamMedium
@@ -339,7 +384,8 @@ local function makeButton(name, text, position, size, background)
     button.Parent = body
     addCorner(button, 9)
 
-    local buttonStroke = addStroke(button, COLORS.blue, 0.72)
+    local buttonStroke = addStroke(button, COLORS.blue, 0.68)
+    buttonStroke.Thickness = 1.15
     local buttonScale = Instance.new("UIScale")
     buttonScale.Scale = 1
     buttonScale.Parent = button
@@ -353,28 +399,48 @@ local function makeButton(name, text, position, size, background)
     end
 
     button.MouseEnter:Connect(function()
-        animateScale(1.018, 0.10)
+        animateScale(1.025, 0.13)
+        TweenService:Create(
+            button,
+            TweenInfo.new(0.13, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+            {BackgroundTransparency = 0.16}
+        ):Play()
         TweenService:Create(
             buttonStroke,
-            TweenInfo.new(0.10, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
-            {Transparency = 0.24, Color = COLORS.cyan}
+            TweenInfo.new(0.13, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+            {Transparency = 0.16, Color = COLORS.cyan, Thickness = 1.8}
         ):Play()
     end)
 
     button.MouseLeave:Connect(function()
-        animateScale(1, 0.10)
+        animateScale(1, 0.14)
+        TweenService:Create(
+            button,
+            TweenInfo.new(0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+            {BackgroundTransparency = 0.34}
+        ):Play()
         TweenService:Create(
             buttonStroke,
-            TweenInfo.new(0.10, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
-            {Transparency = 0.72, Color = COLORS.blue}
+            TweenInfo.new(0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+            {Transparency = 0.68, Color = COLORS.blue, Thickness = 1.15}
         ):Play()
     end)
 
     button.Activated:Connect(function()
-        animateScale(0.985, 0.06)
-        task.delay(0.06, function()
+        animateScale(0.93, 0.07)
+        task.delay(0.07, function()
             if button.Parent then
-                animateScale(1, 0.10)
+                local rebound = TweenService:Create(
+                    buttonScale,
+                    TweenInfo.new(0.20, Enum.EasingStyle.Back, Enum.EasingDirection.Out),
+                    {Scale = 1.035}
+                )
+                rebound:Play()
+                rebound.Completed:Once(function()
+                    if button.Parent then
+                        animateScale(1, 0.12)
+                    end
+                end)
             end
         end)
     end)
@@ -435,6 +501,7 @@ speedLabel.Name = "Speed"
 speedLabel.Position = UDim2.fromOffset(120, 72)
 speedLabel.Size = UDim2.fromOffset(56, 30)
 speedLabel.BackgroundColor3 = COLORS.button
+speedLabel.BackgroundTransparency = 0.30
 speedLabel.BorderSizePixel = 0
 speedLabel.Font = Enum.Font.GothamBold
 speedLabel.TextColor3 = COLORS.text
@@ -513,6 +580,7 @@ end
 local vehicleStatus = Instance.new("TextLabel")
 vehicleStatus.Name = "VehicleStatus"
 vehicleStatus.BackgroundColor3 = COLORS.button
+vehicleStatus.BackgroundTransparency = 0.32
 vehicleStatus.BorderSizePixel = 0
 vehicleStatus.Position = UDim2.fromOffset(24, 188)
 vehicleStatus.Size = UDim2.fromOffset(292, 25)
@@ -536,6 +604,7 @@ end
 local vehicleSpeedStatus = Instance.new("TextLabel")
 vehicleSpeedStatus.Name = "VehicleSpeedStatus"
 vehicleSpeedStatus.BackgroundColor3 = COLORS.button
+vehicleSpeedStatus.BackgroundTransparency = 0.32
 vehicleSpeedStatus.BorderSizePixel = 0
 vehicleSpeedStatus.Position = UDim2.fromOffset(24, 217)
 vehicleSpeedStatus.Size = UDim2.fromOffset(292, 40)
@@ -574,6 +643,7 @@ boostTrack.Active = true
 boostTrack.Position = UDim2.fromOffset(26, 281)
 boostTrack.Size = UDim2.fromOffset(288, 8)
 boostTrack.BackgroundColor3 = COLORS.track
+boostTrack.BackgroundTransparency = 0.34
 boostTrack.BorderSizePixel = 0
 boostTrack.ZIndex = 3
 boostTrack.Parent = body
@@ -590,7 +660,13 @@ addCorner(boostFill, 6)
 do
     local gradient = Instance.new("UIGradient")
     gradient.Color = ColorSequence.new(COLORS.purple, COLORS.cyan)
+    gradient.Offset = Vector2.new(-0.35, 0)
     gradient.Parent = boostFill
+    TweenService:Create(
+        gradient,
+        TweenInfo.new(2.6, Enum.EasingStyle.Linear, Enum.EasingDirection.InOut, -1, false),
+        {Offset = Vector2.new(0.35, 0)}
+    ):Play()
 end
 
 local boostKnob = Instance.new("Frame")
@@ -687,6 +763,7 @@ local selectPlayerForMarker
 local hint = Instance.new("TextLabel")
 hint.Name = "Hint"
 hint.BackgroundColor3 = COLORS.panelInner
+hint.BackgroundTransparency = 0.36
 hint.BorderSizePixel = 0
 hint.Position = UDim2.fromOffset(24, 410)
 hint.Size = UDim2.fromOffset(292, 14)
@@ -705,6 +782,7 @@ friendPanel.Name = "FriendFinderPanel"
 friendPanel.Position = UDim2.fromOffset(14, 62)
 friendPanel.Size = UDim2.fromOffset(312, 440)
 friendPanel.BackgroundColor3 = COLORS.panelTop
+friendPanel.BackgroundTransparency = 0.24
 friendPanel.BorderSizePixel = 0
 friendPanel.Visible = false
 friendPanel.ZIndex = 20
@@ -737,6 +815,7 @@ friendCloseButton.Name = "Close"
 friendCloseButton.Position = UDim2.fromOffset(276, 9)
 friendCloseButton.Size = UDim2.fromOffset(27, 27)
 friendCloseButton.BackgroundColor3 = COLORS.button
+friendCloseButton.BackgroundTransparency = 0.30
 friendCloseButton.BorderSizePixel = 0
 friendCloseButton.Font = Enum.Font.GothamBold
 friendCloseButton.Text = "×"
@@ -752,6 +831,7 @@ friendSearchBox.Name = "Search"
 friendSearchBox.Position = UDim2.fromOffset(10, 48)
 friendSearchBox.Size = UDim2.fromOffset(292, 34)
 friendSearchBox.BackgroundColor3 = COLORS.panelInner
+friendSearchBox.BackgroundTransparency = 0.30
 friendSearchBox.BorderSizePixel = 0
 friendSearchBox.ClearTextOnFocus = false
 friendSearchBox.Font = Enum.Font.Gotham
@@ -789,6 +869,7 @@ clearMarkerButton.Name = "ClearMarker"
 clearMarkerButton.Position = UDim2.fromOffset(10, 110)
 clearMarkerButton.Size = UDim2.fromOffset(292, 32)
 clearMarkerButton.BackgroundColor3 = COLORS.activeBlue
+clearMarkerButton.BackgroundTransparency = 0.30
 clearMarkerButton.BorderSizePixel = 0
 clearMarkerButton.Font = Enum.Font.GothamBold
 clearMarkerButton.Text = "ล้างหมุด"
@@ -804,6 +885,7 @@ friendList.Name = "PlayerList"
 friendList.Position = UDim2.fromOffset(10, 150)
 friendList.Size = UDim2.fromOffset(292, 250)
 friendList.BackgroundColor3 = COLORS.panelInner
+friendList.BackgroundTransparency = 0.34
 friendList.BorderSizePixel = 0
 friendList.ScrollBarThickness = 4
 friendList.ScrollBarImageColor3 = COLORS.purple
@@ -843,6 +925,7 @@ voicePanel.Name = "VoiceMonitorPanel"
 voicePanel.Position = UDim2.fromOffset(14, 62)
 voicePanel.Size = UDim2.fromOffset(312, 440)
 voicePanel.BackgroundColor3 = COLORS.panelTop
+voicePanel.BackgroundTransparency = 0.24
 voicePanel.BorderSizePixel = 0
 voicePanel.Visible = false
 voicePanel.ZIndex = 30
@@ -875,6 +958,7 @@ voiceCloseButton.Name = "Close"
 voiceCloseButton.Position = UDim2.fromOffset(276, 9)
 voiceCloseButton.Size = UDim2.fromOffset(27, 27)
 voiceCloseButton.BackgroundColor3 = COLORS.button
+voiceCloseButton.BackgroundTransparency = 0.30
 voiceCloseButton.BorderSizePixel = 0
 voiceCloseButton.Font = Enum.Font.GothamBold
 voiceCloseButton.Text = "×"
@@ -903,6 +987,7 @@ voiceList.Name = "VoicePlayerList"
 voiceList.Position = UDim2.fromOffset(10, 68)
 voiceList.Size = UDim2.fromOffset(292, 326)
 voiceList.BackgroundColor3 = COLORS.panelInner
+voiceList.BackgroundTransparency = 0.34
 voiceList.BorderSizePixel = 0
 voiceList.ScrollBarThickness = 4
 voiceList.ScrollBarImageColor3 = COLORS.purple
@@ -943,7 +1028,7 @@ markerFrame.Name = "PlayerDirectionMarker"
 markerFrame.AnchorPoint = Vector2.new(0.5, 0.5)
 markerFrame.Size = UDim2.fromOffset(180, 46)
 markerFrame.BackgroundColor3 = COLORS.panel
-markerFrame.BackgroundTransparency = 0.06
+markerFrame.BackgroundTransparency = 0.24
 markerFrame.BorderSizePixel = 0
 markerFrame.Visible = false
 markerFrame.ZIndex = 1000
@@ -984,6 +1069,99 @@ markerInfo.TextYAlignment = Enum.TextYAlignment.Center
 markerInfo.TextWrapped = true
 markerInfo.ZIndex = 1001
 markerInfo.Parent = markerFrame
+
+--// GLASS POPUP MOTION -------------------------------------------------------
+-- Animate popup visibility without changing any feature logic or panel content.
+local function attachPopupMotion(panel)
+    local basePosition = panel.Position
+    local baseSize = panel.Size
+    local panelStroke = panel:FindFirstChildOfClass("UIStroke")
+    local activeTween
+    local changeToken = 0
+    local suppressVisibilityEvent = false
+
+    panel:GetPropertyChangedSignal("Visible"):Connect(function()
+        if suppressVisibilityEvent then
+            suppressVisibilityEvent = false
+            return
+        end
+
+        changeToken += 1
+        local token = changeToken
+
+        if activeTween then
+            activeTween:Cancel()
+            activeTween = nil
+        end
+
+        if panel.Visible then
+            panel.Position = basePosition + UDim2.fromOffset(0, 12)
+            panel.Size = UDim2.fromOffset(baseSize.X.Offset * 0.94, baseSize.Y.Offset * 0.94)
+            panel.BackgroundTransparency = 0.60
+            if panelStroke then
+                panelStroke.Transparency = 0.92
+            end
+
+            activeTween = TweenService:Create(
+                panel,
+                TweenInfo.new(0.34, Enum.EasingStyle.Back, Enum.EasingDirection.Out),
+                {
+                    Position = basePosition,
+                    Size = baseSize,
+                    BackgroundTransparency = 0.24,
+                }
+            )
+            activeTween:Play()
+
+            if panelStroke then
+                TweenService:Create(
+                    panelStroke,
+                    TweenInfo.new(0.28, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+                    {Transparency = 0.18, Thickness = 1.4}
+                ):Play()
+            end
+        else
+            -- Keep the panel visible only for the short exit animation.
+            suppressVisibilityEvent = true
+            panel.Visible = true
+
+            activeTween = TweenService:Create(
+                panel,
+                TweenInfo.new(0.18, Enum.EasingStyle.Quad, Enum.EasingDirection.In),
+                {
+                    Position = basePosition + UDim2.fromOffset(0, 8),
+                    Size = UDim2.fromOffset(baseSize.X.Offset * 0.97, baseSize.Y.Offset * 0.97),
+                    BackgroundTransparency = 1,
+                }
+            )
+            activeTween:Play()
+
+            if panelStroke then
+                TweenService:Create(
+                    panelStroke,
+                    TweenInfo.new(0.16, Enum.EasingStyle.Quad, Enum.EasingDirection.In),
+                    {Transparency = 1}
+                ):Play()
+            end
+
+            activeTween.Completed:Once(function()
+                if token == changeToken and panel.Parent then
+                    suppressVisibilityEvent = true
+                    panel.Visible = false
+                    panel.Position = basePosition
+                    panel.Size = baseSize
+                    panel.BackgroundTransparency = 0.24
+                    if panelStroke then
+                        panelStroke.Transparency = 0.18
+                    end
+                end
+            end)
+        end
+    end)
+end
+
+attachPopupMotion(friendPanel)
+attachPopupMotion(voicePanel)
 
 --// COLLAPSE / EXPAND --------------------------------------------------------
 local expanded = true
@@ -1858,6 +2036,7 @@ local function refreshVoiceList()
         row.Name = "VoicePlayer_" .. tostring(targetPlayer.UserId)
         row.Size = UDim2.new(1, -8, 0, 46)
         row.BackgroundColor3 = COLORS.button
+        row.BackgroundTransparency = 0.30
         row.BorderSizePixel = 0
         row.LayoutOrder = index
         row.ZIndex = 32
@@ -1909,6 +2088,7 @@ local function refreshVoiceList()
         locateButton.Position = UDim2.fromOffset(220, 8)
         locateButton.Size = UDim2.fromOffset(46, 29)
         locateButton.BackgroundColor3 = COLORS.activeBlue
+        locateButton.BackgroundTransparency = 0.30
         locateButton.BorderSizePixel = 0
         locateButton.AutoButtonColor = false
         locateButton.Font = Enum.Font.GothamBold
@@ -2082,6 +2262,7 @@ local function refreshFriendList()
         row.LayoutOrder = index
         row.Size = UDim2.new(1, -10, 0, 40)
         row.BackgroundColor3 = COLORS.button
+        row.BackgroundTransparency = 0.30
         row.BorderSizePixel = 0
         row.AutoButtonColor = true
         row.Font = Enum.Font.GothamMedium
