@@ -4753,7 +4753,7 @@ local function cleanup(fromGui)
         characterAddedConnection:Disconnect()
     end
     if characterRemovingConnection then
-        characterRemovingConnection:Disconnect()
+        characterRemovingConnection:Disconnect() 
     end
     if seatedConnection then
         seatedConnection:Disconnect()
